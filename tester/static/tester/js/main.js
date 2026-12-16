@@ -355,10 +355,26 @@ function updateHint() {
     el.hint.append(h('span', { class: 'warn', text: `Unknown variable ${r.missing.map((m) => `{{${m}}}`).join(', ')}. ` }), 'Add it in Environments, bottom left.')
   } else if (/\{\{/.test(req.url) && r.url) {
     el.hint.append('Resolves to ', h('code', { text: r.url }))
-  } else if (req.settings.mode === 'browser') {
-    el.hint.append('Sending from your browser: the API must allow CORS. Change this in Settings.')
   }
+  updateMode()
 }
+
+/* status bar: where requests are sent from */
+const modeToggle = $('#mode-toggle')
+function updateMode() {
+  const browser = req.settings.mode === 'browser'
+  modeToggle.classList.toggle('browser', browser)
+  $('#mode-label').textContent = browser ? 'browser' : 'server'
+  modeToggle.title = browser
+    ? 'Sending from your browser (reaches localhost; the API must allow CORS). Click to send through the Tracer server.'
+    : 'Sending through the Tracer server (no CORS limits, full timing). Click to send from your browser.'
+}
+modeToggle.addEventListener('click', () => {
+  req.settings.mode = req.settings.mode === 'browser' ? 'server' : 'browser'
+  setPressed(el.mode, req.settings.mode)
+  changed()
+  toast(req.settings.mode === 'browser' ? 'Sending from your browser' : 'Sending through the Tracer server')
+})
 
 /* ---- wire up request editor ---- */
 el.title.addEventListener('input', () => { req.name = el.title.value; changed() })
@@ -559,6 +575,7 @@ async function send() {
     el.send.classList.remove('loading')
     save()
     renderSidebar()
+    if (!$('#history-list').hidden) $('#clear-history').hidden = !data.history.length
   }
 }
 
@@ -601,7 +618,7 @@ function renderResponse() {
   pill.className = `status-pill s${String(res.status)[0]}`
   $('#r-time').textContent = formatMs(res.timings.total)
   $('#r-size').textContent = formatBytes(res.size)
-  $('#r-mode').textContent = res.mode === 'server' ? 'via Tracer server' : 'via your browser'
+  $('#r-mode').textContent = res.mode === 'server' ? `sent via server · ${res.httpVersion}` : 'sent via browser'
   $('#r-hcount').textContent = res.headers.length
 
   // pick a sensible view for this kind of body
@@ -819,14 +836,25 @@ function openRequest(r) {
   jpInput.value = ''
   renderRequest()
   showRes('empty')
+  $('#r-mode').textContent = ''
   changed({ sidebar: true })
   closeSide()
 }
 
 search.addEventListener('input', debounce(renderSidebar, 120))
+function showList(name) {
+  $$('#side-tabs [data-list]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.list === name)))
+  $$('[data-list-panel]').forEach((l) => (l.hidden = l.dataset.listPanel !== name))
+  $('#clear-history').hidden = name !== 'history' || !data.history.length
+}
+$('#side-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-list]')
+  if (b) showList(b.dataset.list)
+})
 $('#clear-history').addEventListener('click', () => {
   data.history = []
   changed({ sidebar: true })
+  showList('history')
   toast('History cleared')
 })
 $('#new-request').addEventListener('click', () => {
@@ -895,7 +923,13 @@ function renderEnvDialog() {
     ...data.envs.list.map((e) => {
       const b = h('button', { type: 'button', class: 'chip', text: e.name || 'Untitled' })
       b.setAttribute('aria-pressed', String(e.id === editingEnvId))
-      b.onclick = () => { editingEnvId = e.id; renderEnvDialog() }
+      b.onclick = () => {
+        editingEnvId = e.id
+        data.envs.activeId = e.id // picking an environment here also makes it active
+        renderEnvSelect()
+        renderEnvDialog()
+        changed()
+      }
       return b
     }),
     h('button', {
@@ -959,11 +993,11 @@ if (!/Mac|iPhone|iPad/.test(navigator.platform)) $$('kbd').forEach((k) => (k.tex
 
 /* ================= quick start ================= */
 function renderQuick() {
-  const picks = data.saved.filter((s) => s.example).slice(0, 4)
+  const picks = data.saved.filter((s) => s.example).slice(0, 5)
   $('#quick').replaceChildren(...picks.map((s) => h('button', {
     type: 'button', class: 'chip',
     onclick: () => { openRequest({ ...clone(s), id: uid(), savedId: s.id }); send() },
-  }, h('span', { class: `m m-${s.method}`, text: s.method }), s.name)))
+  }, h('span', { class: `m m-${s.method}`, text: s.method }), h('span', { text: s.name }))))
   if (!picks.length) $('#quick').append(h('span', { class: 'side-empty', text: 'Paste a URL above and press Send.' }))
 }
 
