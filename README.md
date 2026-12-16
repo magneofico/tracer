@@ -1,82 +1,76 @@
-# Quality Gate API
+# Tracer
 
-**Live demo: https://quality-gate-api.vercel.app** (try the playground)
+**Live: https://tracer-http.vercel.app**
 
-A small **Django REST Framework** service that checks incoming records against
-data quality rules and **blocks the export until enough of them pass**.
+An API client built on **Django** and **Django REST Framework**. Open it, paste a
+URL or a cURL command, and send. No sign-in, no install, nothing stored on a server.
 
-It is a compact version of the quality gates I built in a production ETL pipeline:
-load records into a dataset, run validation, and only hand the data on when the
-pass rate meets the dataset's threshold (95% by default).
+Tracer sends the request from its Django backend with the Python standard library,
+so it can time every phase of the connection on its own, which a browser cannot do
+for another site:
 
-## What it does
-
-- **Datasets** declare their rules: required fields (completeness), expected
-  field types (schema conformity), and a pass-rate threshold.
-- **Records** are loaded one at a time or in batches of up to 5,000 as JSON.
-- **Validate** checks every record, stores a run with the pass rate and a count
-  of each failure reason (for example `missing:name: 3`, `type:id: 1`).
-- **Export** returns the records only when the latest run passed the gate, and
-  refuses if new records arrived since that run.
-
-## Endpoints
-
-| Method | Path | Purpose |
-|---|---|---|
-| `POST` | `/api/check/` | Check rules + records in one call, nothing saved (the playground uses this) |
-| `GET, POST` | `/api/datasets/` | List or create datasets |
-| `GET, PUT, PATCH, DELETE` | `/api/datasets/{id}/` | Read, update or delete one |
-| `GET, POST` | `/api/datasets/{id}/records/` | List records, or load one or many |
-| `POST` | `/api/datasets/{id}/validate/` | Run the checks and store the result |
-| `GET` | `/api/datasets/{id}/export/` | Records, only if the gate passed (else `409`) |
-| `GET` | `/api/runs/?dataset={id}` | Validation history |
-
-The home page (`/`) is a playground for `/api/check/`: pick a sample batch or paste
-your own JSON, change the rules, and watch the gate pass or block. It is a Django
-template with plain CSS and JavaScript, served by WhiteNoise. The browsable API is
-at `/api/` and the Django admin at `/admin/`.
-
-## Deploying on Vercel
-
-`vercel.json` runs the app on Vercel's Python runtime through `config/wsgi.py`.
-Set `DJANGO_SECRET_KEY` and `DJANGO_DEBUG=0` in the project's environment variables.
-Without `DATABASE_URL`, each instance keeps a throwaway SQLite database in `/tmp`,
-so the dataset endpoints work but their data resets; set `DATABASE_URL` to a
-hosted PostgreSQL to keep it.
-
-## Example
-
-```bash
-curl -X POST localhost:8000/api/datasets/ -H 'Content-Type: application/json' \
-  -d '{"name":"businesses","required_fields":["id","name"],"field_types":{"id":"str"}}'
-
-curl -X POST localhost:8000/api/datasets/1/records/ -H 'Content-Type: application/json' \
-  -d '[{"id":"1","name":"Acme"},{"id":"2","name":""}]'
-
-curl -X POST localhost:8000/api/datasets/1/validate/
-# {"total": 2, "passed": 1, "pass_rate": "50.00", "gate_passed": false,
-#  "failures": {"missing:name": 1}, ...}
-
-curl localhost:8000/api/datasets/1/export/
-# 409 {"detail": "Export blocked: pass rate 50.00% is below 95.00%.", ...}
+```
+DNS lookup      ▏                 2 ms
+TCP connect      ▬▬                157 ms
+TLS handshake       ▬▬▬            177 ms
+Waiting (TTFB)          ▬▬▬▬▬▬▬▬▬  502 ms
+Download                        ▏    3 ms
 ```
 
-`sh scripts/demo.sh` runs the same walk-through against a local server.
+## Features
+
+- **Paste a cURL command** into the URL bar and it becomes a request: method,
+  headers, body, basic or bearer auth. Works with what browser dev tools copy.
+- **Timing breakdown** of DNS, TCP, TLS, server wait and download, plus the remote
+  address, protocol, redirect chain, and the TLS certificate's issuer and expiry.
+- **No-code tests**: pick a check (status code, response time, header, JSON path,
+  body text, size), a comparison and a value. They run after every response.
+- **JSON viewer** with collapsible nodes and a JSON path filter (`$.data[*].name`,
+  `$..id`), plus raw view and a sandboxed preview for HTML and images.
+- **Environments**: `{{baseUrl}}`, `{{token}}` and any other variable, filled in
+  everywhere (URL, params, headers, body, auth). The URL bar shows what it resolves to.
+- **Code export** to cURL, JavaScript `fetch`, Python `requests` and HTTPie.
+- **Share links** that open the same request for anyone, with secrets left out.
+- **History and saved requests**, kept in your browser's local storage.
+- **Two ways to send**: through the Tracer server (no CORS limits, full timing) or
+  straight from your browser (reaches `localhost` and private networks).
+- **A built-in demo API** at `/demo/` (users CRUD, echo, status codes, delays, a
+  bearer-protected route), so there is always something to try.
+
+## How it is built
+
+| Part | What it does |
+|---|---|
+| `tester/engine.py` | Sends one request with `socket`, `ssl` and `http.client`, timing each phase. Follows redirects, decodes gzip/deflate, caps bodies at 5 MB. |
+| `tester/views.py` | `POST /api/send/`: a DRF view that validates the request, rate-limits by IP and calls the engine. |
+| `tester/demo.py` | The demo API, written with DRF function views and serializers. |
+| `tester/static/tester/js/` | The interface: plain ES modules, no framework and no build step. |
+
+### Safety
+
+A server that fetches any URL can be abused to reach internal networks (SSRF).
+On the hosted version Tracer resolves the host once, refuses if **any** address is
+private, loopback, link-local or multicast (including cloud metadata at
+`169.254.169.254` and IPv4-mapped IPv6), then connects to that checked address
+directly, so DNS rebinding cannot swap in another one. Only `http` and `https` are
+allowed, credentials are dropped on cross-host redirects, bodies are capped, and
+requests are rate-limited. HTML previews render in an iframe with every sandbox
+permission off.
 
 ## Run it
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python manage.py migrate
 python manage.py runserver
 ```
 
-It uses SQLite by default. Set `DATABASE_URL=postgres://...` for PostgreSQL, or
-run both with Docker:
+In development (`DJANGO_DEBUG=1`, the default) Tracer can call `localhost`, so you
+can test your own APIs. In production set `DJANGO_DEBUG=0` and `DJANGO_SECRET_KEY`;
+private addresses are then blocked. With Docker:
 
 ```bash
-docker compose up --build
+docker build -t tracer . && docker run -p 8000:8000 tracer
 ```
 
 ## Tests
@@ -85,20 +79,11 @@ docker compose up --build
 python manage.py test
 ```
 
-GitHub Actions runs the tests against PostgreSQL on every push and pull request,
-and fails if a model change is missing its migration.
-
-## Project layout
-
-```
-config/            settings (environment-driven), URLs
-quality/checks.py  the rules, plain Python with no Django imports
-quality/models.py  Dataset, Record, ValidationRun (indexed for recent-run lookups)
-quality/views.py   DRF viewsets: CRUD, bulk load, validate, gated export, check
-quality/templates/ the playground page (static CSS and JS in quality/static/)
-quality/tests/     unit tests for the rules, API tests for each endpoint
-```
+The engine is tested against a real local HTTP server (JSON, gzip, binary, HEAD,
+redirects and redirect loops, truncation, refused connections), the SSRF guard
+against private and metadata addresses, and the API and demo endpoints with DRF's
+test client. GitHub Actions runs them on every push.
 
 ## Stack
 
-Python, Django 4.2 LTS, Django REST Framework, PostgreSQL, Docker, GitHub Actions, Vercel.
+Python, Django 4.2 LTS, Django REST Framework, WhiteNoise, vanilla JavaScript (ES modules), Vercel.

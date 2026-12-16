@@ -1,6 +1,4 @@
 Django>=4.2,<5.0
 djangorestframework>=3.14,<4
-dj-database-url>=2.1,<4
-psycopg2-binary>=2.9,<3
-gunicorn>=22,<24
 whitenoise>=6.6,<7
+gunicorn>=22,<24
