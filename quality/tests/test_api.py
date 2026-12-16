@@ -90,3 +90,46 @@ class QualityGateApiTests(APITestCase):
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["results"][0]["dataset"], "businesses")
         self.assertEqual(self.client.get("/api/runs/?dataset=abc").data["count"], 0)
+
+
+class CheckEndpointTests(APITestCase):
+    def test_check_returns_gate_and_per_record_problems(self):
+        response = self.client.post(
+            "/api/check/",
+            {
+                "required_fields": ["id", "name"],
+                "field_types": {"id": "str"},
+                "threshold": 50,
+                "records": [{"id": "1", "name": "A"}, {"id": 2, "name": ""}],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["pass_rate"], 50)
+        self.assertTrue(response.data["gate_passed"])
+        self.assertEqual(response.data["records"][0]["problems"], [])
+        self.assertEqual(response.data["records"][1]["problems"], ["missing:name", "type:id"])
+
+    def test_check_saves_nothing(self):
+        self.client.post(
+            "/api/check/", {"required_fields": [], "records": [{"a": 1}]}, format="json"
+        )
+        self.assertEqual(Dataset.objects.count(), 0)
+        self.assertEqual(ValidationRun.objects.count(), 0)
+
+    def test_check_rejects_empty_records_and_unknown_types(self):
+        empty = self.client.post("/api/check/", {"required_fields": [], "records": []}, format="json")
+        self.assertEqual(empty.status_code, status.HTTP_400_BAD_REQUEST)
+        bad_type = self.client.post(
+            "/api/check/",
+            {"required_fields": [], "field_types": {"a": "date"}, "records": [{}]},
+            format="json",
+        )
+        self.assertEqual(bad_type.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class HomePageTests(APITestCase):
+    def test_home_page_renders(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Bad data")

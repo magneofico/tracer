@@ -1,5 +1,7 @@
 # Quality Gate API
 
+**Live demo: https://quality-gate-api.vercel.app** (try the playground)
+
 A small **Django REST Framework** service that checks incoming records against
 data quality rules and **blocks the export until enough of them pass**.
 
@@ -21,6 +23,7 @@ pass rate meets the dataset's threshold (95% by default).
 
 | Method | Path | Purpose |
 |---|---|---|
+| `POST` | `/api/check/` | Check rules + records in one call, nothing saved (the playground uses this) |
 | `GET, POST` | `/api/datasets/` | List or create datasets |
 | `GET, PUT, PATCH, DELETE` | `/api/datasets/{id}/` | Read, update or delete one |
 | `GET, POST` | `/api/datasets/{id}/records/` | List records, or load one or many |
@@ -28,7 +31,18 @@ pass rate meets the dataset's threshold (95% by default).
 | `GET` | `/api/datasets/{id}/export/` | Records, only if the gate passed (else `409`) |
 | `GET` | `/api/runs/?dataset={id}` | Validation history |
 
-The browsable API is at `/api/` and the Django admin at `/admin/`.
+The home page (`/`) is a playground for `/api/check/`: pick a sample batch or paste
+your own JSON, change the rules, and watch the gate pass or block. It is a Django
+template with plain CSS and JavaScript, served by WhiteNoise. The browsable API is
+at `/api/` and the Django admin at `/admin/`.
+
+## Deploying on Vercel
+
+`vercel.json` runs the app on Vercel's Python runtime through `config/wsgi.py`.
+Set `DJANGO_SECRET_KEY` and `DJANGO_DEBUG=0` in the project's environment variables.
+Without `DATABASE_URL`, each instance keeps a throwaway SQLite database in `/tmp`,
+so the dataset endpoints work but their data resets; set `DATABASE_URL` to a
+hosted PostgreSQL to keep it.
 
 ## Example
 
@@ -80,10 +94,11 @@ and fails if a model change is missing its migration.
 config/            settings (environment-driven), URLs
 quality/checks.py  the rules, plain Python with no Django imports
 quality/models.py  Dataset, Record, ValidationRun (indexed for recent-run lookups)
-quality/views.py   DRF viewsets: CRUD, bulk load, validate, gated export
+quality/views.py   DRF viewsets: CRUD, bulk load, validate, gated export, check
+quality/templates/ the playground page (static CSS and JS in quality/static/)
 quality/tests/     unit tests for the rules, API tests for each endpoint
 ```
 
 ## Stack
 
-Python, Django 4.2 LTS, Django REST Framework, PostgreSQL, Docker, GitHub Actions.
+Python, Django 4.2 LTS, Django REST Framework, PostgreSQL, Docker, GitHub Actions, Vercel.

@@ -44,3 +44,20 @@ class ValidationRunSerializer(serializers.ModelSerializer):
     class Meta:
         model = ValidationRun
         fields = ["id", "dataset", "total", "passed", "pass_rate", "gate_passed", "failures", "created_at"]
+
+
+class CheckSerializer(serializers.Serializer):
+    """Rules plus records, checked in one request without saving anything."""
+
+    required_fields = serializers.ListField(child=serializers.CharField(), allow_empty=True)
+    field_types = serializers.DictField(child=serializers.CharField(), required=False, default=dict)
+    threshold = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=0, max_value=100, default=95)
+    records = serializers.ListField(child=serializers.JSONField(), allow_empty=False, max_length=5000)
+
+    def validate_field_types(self, value):
+        unknown = sorted(set(value.values()) - set(TYPE_CHECKS))
+        if unknown:
+            raise serializers.ValidationError(
+                f"Unknown types {unknown}. Use one of {sorted(TYPE_CHECKS)}."
+            )
+        return value

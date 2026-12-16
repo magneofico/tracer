@@ -3,10 +3,11 @@ from django.db.models import Count
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from .checks import evaluate
+from .checks import evaluate, record_problems
 from .models import Dataset, Record, ValidationRun
-from .serializers import DatasetSerializer, RecordSerializer, ValidationRunSerializer
+from .serializers import CheckSerializer, DatasetSerializer, RecordSerializer, ValidationRunSerializer
 
 MAX_BATCH = 5000
 
@@ -87,3 +88,25 @@ class ValidationRunViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, vie
         if dataset_id:
             runs = runs.filter(dataset_id=dataset_id) if dataset_id.isdigit() else runs.none()
         return runs
+
+
+class CheckView(APIView):
+    """
+    POST rules and records, get the gate result back. Nothing is saved,
+    so this is what the playground on the home page calls.
+    """
+
+    authentication_classes = []
+
+    def post(self, request):
+        serializer = CheckSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        rules = serializer.validated_data
+        records = rules["records"]
+        result = evaluate(records, rules["required_fields"], rules["field_types"], rules["threshold"])
+        result["threshold"] = rules["threshold"]
+        result["records"] = [
+            {"index": i, "problems": record_problems(r, rules["required_fields"], rules["field_types"])}
+            for i, r in enumerate(records)
+        ]
+        return Response(result)
