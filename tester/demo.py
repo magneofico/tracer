@@ -108,3 +108,23 @@ def secure(request):
             headers={"WWW-Authenticate": "Bearer"},
         )
     return Response({"message": "You are in.", "scopes": ["users:read", "users:write"]})
+
+
+@api_view(["POST"])
+def login(request):
+    """Trade a username and password for the demo token (password: tracer)."""
+    username = request.data.get("username") if isinstance(request.data, dict) else None
+    password = request.data.get("password") if isinstance(request.data, dict) else None
+    if not username or password != "tracer":
+        return Response(
+            {"detail": "Wrong username or password. Use any username with the password \"tracer\"."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    return Response(
+        {
+            "access_token": DEMO_TOKEN,
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "user": {"username": username, "role": "editor"},
+        }
+    )

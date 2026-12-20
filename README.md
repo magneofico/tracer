@@ -19,6 +19,18 @@ Download                        ▏    3 ms
 
 ## Features
 
+- **Chained requests**: capture a value from a response (JSON path, header or status)
+  into the active environment, so a login can save `{{token}}` for every request after it.
+- **Collection runner**: run every saved request, or one folder, in order. Captures
+  carry between requests and each row shows status, time and checks.
+- **Click any JSON value** to copy it or its path, filter to it, turn it into a check,
+  or capture it as a variable.
+- **Import** Postman collections (v2.0/2.1), OpenAPI 3 and Swagger 2 specs (JSON or
+  YAML, by URL, file or paste) into folders, with an environment for the base URL and
+  auth. **Export** saved requests as a Postman v2.1 collection.
+- **GraphQL bodies** with separate query and variables editors.
+- **Command palette** (⌘K / Ctrl K) for every action and saved request, **bulk edit**
+  for params and headers as plain text, and a **dark mode**.
 - **Paste a cURL command** into the URL bar and it becomes a request: method,
   headers, body, basic or bearer auth. Works with what browser dev tools copy.
 - **Timing breakdown** of DNS, TCP, TLS, server wait and download, plus the remote
@@ -42,7 +54,7 @@ Download                        ▏    3 ms
 | Part | What it does |
 |---|---|
 | `tester/engine.py` | Sends one request with `socket`, `ssl` and `http.client`, timing each phase. Follows redirects, decodes gzip/deflate, caps bodies at 5 MB. |
-| `tester/views.py` | `POST /api/send/`: a DRF view that validates the request, rate-limits by IP and calls the engine. |
+| `tester/views.py` | `POST /api/send/`: a DRF view that validates the request, rate-limits by IP and calls the engine. `POST /api/parse/` reads YAML specs with `yaml.safe_load`. |
 | `tester/demo.py` | The demo API, written with DRF function views and serializers. |
 | `tester/static/tester/js/` | The interface: plain ES modules, no framework and no build step. |
 
@@ -81,8 +93,8 @@ python manage.py test
 
 The engine is tested against a real local HTTP server (JSON, gzip, binary, HEAD,
 redirects and redirect loops, truncation, refused connections), the SSRF guard
-against private and metadata addresses, and the API and demo endpoints with DRF's
-test client. GitHub Actions runs them on every push.
+against private and metadata addresses, and the API, YAML parser and demo endpoints
+(including the login used for chained requests) with DRF's test client. GitHub Actions runs them on every push.
 
 ## Stack
 

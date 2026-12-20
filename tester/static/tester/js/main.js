@@ -5,6 +5,12 @@ import { query } from './jsonpath.js'
 import { renderJson } from './jsonview.js'
 import { SUBJECTS, OPS, needsProp, blankCheck, run as runCheck, label as checkLabel } from './checks.js'
 import { load, persist, pushHistory, blankRequest } from './store.js'
+import { execute, fetchText, parseDocument } from './transport.js'
+import { convert, toPostman } from './importers.js'
+import { createPalette } from './palette.js'
+
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /* ================= state ================= */
 const data = load()
@@ -24,13 +30,22 @@ function normalize(r) {
   return {
     ...base,
     ...r,
-    body: { ...base.body, ...(r.body || {}) },
+    body: { ...base.body, ...(r.body || {}), graphql: { ...base.body.graphql, ...(r.body?.graphql || {}) } },
     auth: { ...base.auth, ...(r.auth || {}) },
     settings: { ...base.settings, ...(r.settings || {}) },
     params: r.params || [],
     headers: r.headers || [],
     tests: r.tests || [],
+    captures: r.captures || [],
+    folder: r.folder || '',
   }
+}
+
+/** '$.a', '.a', 'a' and '[0]' all mean the same path. */
+function normPath(p) {
+  const t = (p || '').trim()
+  if (!t) return '$'
+  return t.startsWith('$') ? t : `$${t.startsWith('.') || t.startsWith('[') ? '' : '.'}${t}`
 }
 
 function changed({ sidebar = false } = {}) {
@@ -201,6 +216,11 @@ function resolve(r = req) {
   } else if (b.type === 'text' && b.text) {
     body = sub(b.text)
     if (!has('content-type')) headers.push(['Content-Type', 'text/plain'])
+  } else if (b.type === 'graphql' && b.graphql.query.trim()) {
+    let variables = {}
+    try { variables = b.graphql.variables.trim() ? JSON.parse(sub(b.graphql.variables)) : {} } catch { /* shown in the editor */ }
+    body = JSON.stringify({ query: sub(b.graphql.query), variables })
+    if (!has('content-type')) headers.push(['Content-Type', 'application/json'])
   }
   if (r.method === 'HEAD') body = ''
 
@@ -214,7 +234,8 @@ const el = {
   bodyType: $('#body-type'), bodyText: $('#body-text'), bodyEditor: $('#body-editor'), bodyNone: $('#body-none'),
   bodyForm: $('#body-form'), bodyError: $('#body-error'), formatJson: $('#format-json'),
   authType: $('#auth-type'), apikeyIn: $('#apikey-in'), mode: $('#mode'), follow: $('#follow'),
-  tests: $('#tests-list'), send: $('#send'),
+  tests: $('#tests-list'), send: $('#send'), captures: $('#captures-list'), folder: $('#folder'),
+  gql: $('#body-graphql'), gqlQuery: $('#gql-query'), gqlVars: $('#gql-vars'), gqlError: $('#gql-error'),
 }
 
 const paramsKv = kvEditor($('#params-kv'), () => req.params, () => {
@@ -236,8 +257,11 @@ function renderRequest() {
   renderBody()
   renderAuth()
   renderTests()
+  renderCaptures()
   setPressed(el.mode, req.settings.mode)
   el.follow.checked = req.settings.follow
+  el.folder.value = req.folder
+  exitBulk()
   updateCounts()
   updateDirty()
   updateHint()
@@ -249,7 +273,12 @@ function renderBody() {
   el.bodyNone.hidden = t !== 'none'
   el.bodyEditor.hidden = !(t === 'json' || t === 'text')
   el.bodyForm.hidden = t !== 'form'
-  el.formatJson.hidden = t !== 'json'
+  el.gql.hidden = t !== 'graphql'
+  el.formatJson.hidden = t !== 'json' && t !== 'graphql'
+  if (t === 'graphql') {
+    el.gqlQuery.value = req.body.graphql.query
+    el.gqlVars.value = req.body.graphql.variables
+  }
   if (t === 'json' || t === 'text') el.bodyText.value = t === 'json' ? req.body.json : req.body.text
   el.bodyText.placeholder = t === 'json' ? '{\n  "name": "{{name}}"\n}' : 'Plain text body'
   if (t === 'form') formKv.render()
@@ -264,6 +293,11 @@ function validateJson() {
   }
   el.bodyError.textContent = msg
   el.bodyEditor.classList.toggle('invalid', !!msg)
+  let gmsg = ''
+  if (req.body.type === 'graphql' && req.body.graphql.variables.trim()) {
+    try { JSON.parse(req.body.graphql.variables.replace(/\{\{\s*[\w.-]+\s*\}\}/g, '0')) } catch (e) { gmsg = `Variables: ${e.message}` }
+  }
+  el.gqlError.textContent = gmsg
 }
 
 function renderAuth() {
@@ -321,6 +355,123 @@ function testRow(t, i, result) {
   return h('div', { class: 'test-row' }, dot, subjWrap, prop, opWrap, val, del)
 }
 
+/* ================= captures: response values -> environment variables ================= */
+const CAPTURE_FROM = [['json', 'JSON path'], ['header', 'Header'], ['status', 'Status code']]
+let lastCaptured = {}
+
+function renderCaptures() {
+  el.captures.replaceChildren(...req.captures.map((c, i) => captureRow(c, i)))
+  if (!req.captures.length) el.captures.append(h('p', { class: 'empty-note', text: 'Nothing captured yet.' }))
+}
+
+function captureRow(c, i) {
+  const got = lastCaptured[c.var]
+  const dot = h('span', { class: `test-dot${got !== undefined ? ' pass' : ''}`, title: got !== undefined ? 'Captured from the last response' : 'Not captured yet' })
+  const name = textInput(c.var, 'token', { 'aria-label': 'Variable name' })
+  const [fromWrap, from] = selectEl(CAPTURE_FROM, c.from, 'Take the value from')
+  const path = textInput(c.path, c.from === 'header' ? 'x-request-id' : '$.access_token', { 'aria-label': 'JSON path or header name' })
+  path.disabled = c.from === 'status'
+  const preview = h('span', { class: 'cap-val', text: got ?? '', title: got ?? '' })
+  const del = h('button', { type: 'button', class: 'kv-del', 'aria-label': 'Remove capture' }, icon.x())
+  const update = () => {
+    req.captures[i] = { var: name.value.trim(), from: from.value, path: path.value, on: true }
+    path.disabled = from.value === 'status'
+    path.placeholder = from.value === 'header' ? 'x-request-id' : '$.access_token'
+    changed()
+  }
+  name.oninput = update
+  from.onchange = update
+  path.oninput = update
+  del.onclick = () => { req.captures.splice(i, 1); changed(); renderCaptures() }
+  return h('div', { class: 'cap-row' }, dot, h('span', { class: 'cap-var' }, h('i', { text: '{{' }), name, h('i', { text: '}}' })), h('span', { class: 'cap-arrow', text: '←' }), fromWrap, path, preview, del)
+}
+
+$('#add-capture').addEventListener('click', () => {
+  req.captures.push({ var: '', from: 'json', path: '', on: true })
+  renderCaptures()
+  changed()
+  el.captures.lastElementChild?.querySelector('input')?.focus()
+})
+
+function asText(v) { return typeof v === 'string' ? v : JSON.stringify(v) }
+
+function captureValue(c, res) {
+  if (c.from === 'status') return { found: true, value: String(res.status) }
+  if (c.from === 'header') {
+    const hit = res.headers.find(([k]) => k.toLowerCase() === (c.path || '').trim().toLowerCase())
+    return hit ? { found: true, value: hit[1] } : { found: false }
+  }
+  if (res.json === undefined) return { found: false }
+  try {
+    const q = query(res.json, normPath(c.path))
+    return q.found ? { found: true, value: asText(q.value) } : { found: false }
+  } catch {
+    return { found: false }
+  }
+}
+
+function setEnvVar(name, value) {
+  let env = activeEnv()
+  if (!env) {
+    env = { id: uid(), name: 'Default', vars: [] }
+    data.envs.list.push(env)
+    data.envs.activeId = env.id
+  }
+  const row = env.vars.find((v) => v.k === name)
+  if (row) { row.v = value; row.on = true } else env.vars.push({ k: name, v: value, on: true })
+}
+
+/** Run a request's captures against a response; returns { name: value } for what was saved. */
+function applyCaptures(r, res) {
+  const saved = {}
+  for (const c of r.captures || []) {
+    if (c.on === false || !c.var?.trim()) continue
+    const v = captureValue(c, res)
+    if (!v.found) continue
+    setEnvVar(c.var.trim(), v.value)
+    saved[c.var.trim()] = v.value
+  }
+  if (Object.keys(saved).length) renderEnvSelect()
+  return saved
+}
+
+/* ================= bulk edit (params / headers as text) ================= */
+const bulk = { params: false, headers: false }
+const BULK_SEP = { params: '=', headers: ':' }
+
+function rowsToText(rows, sep) {
+  return rows.filter((r) => r.k || r.v).map((r) => `${r.on === false ? '# ' : ''}${r.k}${sep}${sep === ':' ? ' ' : ''}${r.v}`).join('\n')
+}
+function textToRows(text, sep) {
+  return text.split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
+    let on = true
+    if (/^(#|\/\/)/.test(line)) { on = false; line = line.replace(/^(#|\/\/)\s*/, '') }
+    const i = line.indexOf(sep)
+    return i === -1 ? { k: line, v: '', on } : { k: line.slice(0, i).trim(), v: line.slice(i + 1).trim(), on }
+  })
+}
+function setBulk(name, on) {
+  bulk[name] = on
+  const area = $(`#${name}-bulk`)
+  if (on) area.value = rowsToText(req[name], BULK_SEP[name])
+  area.hidden = !on
+  $(`#${name}-kv`).hidden = on
+  $(`[data-bulk="${name}"]`).textContent = on ? 'Key-value edit' : 'Bulk edit'
+  if (!on) (name === 'params' ? paramsKv : headersKv).render()
+}
+function exitBulk() { setBulk('params', false); setBulk('headers', false) }
+$$('[data-bulk]').forEach((b) => b.addEventListener('click', () => {
+  setBulk(b.dataset.bulk, !bulk[b.dataset.bulk])
+  if (bulk[b.dataset.bulk]) $(`#${b.dataset.bulk}-bulk`).focus()
+}))
+for (const name of ['params', 'headers']) {
+  $(`#${name}-bulk`).addEventListener('input', (e) => {
+    req[name] = textToRows(e.target.value, BULK_SEP[name])
+    if (name === 'params') { req.url = urlFromParams(); el.url.value = req.url }
+    changed()
+  })
+}
+
 function updateCounts() {
   const set = (name, text, cls = '') => {
     const i = $(`[data-count="${name}"]`)
@@ -336,6 +487,7 @@ function updateCounts() {
     const passed = lastResults.filter((r) => r.pass).length
     set('tests', `${passed}/${req.tests.length}`, passed === req.tests.length ? 'ok' : 'bad')
   } else set('tests', req.tests.length || '')
+  set('capture', req.captures.filter((c) => c.var).length || '')
 }
 
 function savedCopy(id) {
@@ -386,7 +538,8 @@ el.method.addEventListener('change', () => { req.method = el.method.value; metho
 function applyUrl(value) {
   req.url = value
   req.params = [...paramsFromUrl(value), ...req.params.filter((p) => p.on === false)]
-  paramsKv.render()
+  if (bulk.params) $('#params-bulk').value = rowsToText(req.params, '=')
+  else paramsKv.render()
   changed()
 }
 el.url.addEventListener('input', () => {
@@ -444,6 +597,15 @@ el.bodyText.addEventListener('keydown', (e) => {
   }
 })
 el.formatJson.addEventListener('click', () => {
+  if (req.body.type === 'graphql') {
+    try {
+      req.body.graphql.variables = JSON.stringify(JSON.parse(req.body.graphql.variables || '{}'), null, 2)
+      el.gqlVars.value = req.body.graphql.variables
+      validateJson()
+      changed()
+    } catch { toast('Fix the variables JSON first') }
+    return
+  }
   try {
     req.body.json = JSON.stringify(JSON.parse(req.body.json), null, 2)
     el.bodyText.value = req.body.json
@@ -453,6 +615,19 @@ el.formatJson.addEventListener('click', () => {
     toast('Fix the JSON first (variables must be inside quotes to format)')
   }
 })
+
+el.gqlQuery.addEventListener('input', () => { req.body.graphql.query = el.gqlQuery.value; changed() })
+el.gqlVars.addEventListener('input', () => { req.body.graphql.variables = el.gqlVars.value; validateJson(); changed() })
+for (const ta of [el.gqlQuery, el.gqlVars]) {
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault()
+      ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end')
+      ta.dispatchEvent(new Event('input'))
+    }
+  })
+}
+el.folder.addEventListener('input', () => { req.folder = el.folder.value.trim(); changed() })
 
 segment(el.authType, (v) => { req.auth.type = v; renderAuth(); changed() })
 segment(el.apikeyIn, (v) => { req.auth.in = v; setPressed(el.apikeyIn, v); changed() })
@@ -478,65 +653,6 @@ function showRes(which) {
   for (const [k, node] of Object.entries(resEls)) node.hidden = k !== which
 }
 
-function decodeBody(buf, contentType) {
-  const bytes = new Uint8Array(buf)
-  if (bytes.slice(0, 2048).includes(0)) {
-    let bin = ''
-    bytes.forEach((b) => (bin += String.fromCharCode(b)))
-    return { body: btoa(bin), bodyEncoding: 'base64' }
-  }
-  const charset = /charset=([^;]+)/i.exec(contentType)?.[1]?.trim()
-  let decoder
-  try { decoder = new TextDecoder(charset || 'utf-8') } catch { decoder = new TextDecoder() }
-  return { body: decoder.decode(bytes), bodyEncoding: 'text' }
-}
-
-async function sendViaServer(r, signal) {
-  const res = await fetch('/api/send/', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ method: r.method, url: r.url, headers: r.headers, body: r.body, follow_redirects: req.settings.follow }),
-    signal,
-  })
-  let out
-  try { out = await res.json() } catch { throw { kind: 'server', message: `Tracer's server answered ${res.status}. Try again in a moment.` } }
-  if (res.status === 400) {
-    const msg = Object.entries(out).map(([k, v]) => `${k}: ${[].concat(v).flat(3).join(' ')}`).join(' · ')
-    throw { kind: 'request', message: msg }
-  }
-  if (!out.ok) throw out.error
-  return {
-    mode: 'server', status: out.status, reason: out.reason, httpVersion: out.http_version, url: out.url,
-    headers: out.headers, body: out.body, bodyEncoding: out.body_encoding, size: out.size, truncated: out.truncated,
-    contentType: out.content_type, timings: out.timings, redirects: out.redirects, remote: out.remote_address, tls: out.tls,
-  }
-}
-
-async function sendViaBrowser(r, signal) {
-  const init = { method: r.method, headers: r.headers, redirect: req.settings.follow ? 'follow' : 'manual', signal }
-  if (r.body && !['GET', 'HEAD'].includes(r.method)) init.body = r.body
-  const t0 = performance.now()
-  let res
-  try {
-    res = await fetch(r.url, init)
-  } catch (e) {
-    if (e.name === 'AbortError') throw e
-    throw {
-      kind: 'cors',
-      message: 'The browser could not complete this request. Usually the API does not allow cross-origin (CORS) calls, or it is not reachable from this machine. Public APIs work best through the Tracer server.',
-    }
-  }
-  const t1 = performance.now()
-  const buf = await res.arrayBuffer()
-  const t2 = performance.now()
-  const contentType = res.headers.get('content-type') || ''
-  return {
-    mode: 'browser', status: res.status, reason: res.statusText, httpVersion: '', url: res.url || r.url,
-    headers: [...res.headers.entries()], ...decodeBody(buf, contentType), size: buf.byteLength, truncated: false,
-    contentType, timings: { wait: t1 - t0, download: t2 - t1, total: t2 - t0 }, redirects: res.redirected ? [{ status: 'redirect', url: r.url }] : [], remote: '', tls: null,
-  }
-}
-
 async function send() {
   if (isCurl(el.url.value) && !importCurl(el.url.value)) return
   const r = resolve()
@@ -559,12 +675,13 @@ async function send() {
 
   const snapshot = clone(req)
   try {
-    const res = req.settings.mode === 'browser' ? await sendViaBrowser(r, controller.signal) : await sendViaServer(r, controller.signal)
-    if (res.bodyEncoding === 'text' && (/json/i.test(res.contentType) || /^\s*[[{]/.test(res.body))) {
-      try { res.json = JSON.parse(res.body) } catch { /* not JSON after all */ }
-    }
+    const res = await execute(r, req.settings, controller.signal)
     current = res
+    lastCaptured = applyCaptures(req, res)
     renderResponse()
+    renderCaptures()
+    const names = Object.keys(lastCaptured)
+    if (names.length) toast(`Saved ${names.map((n) => `{{${n}}}`).join(', ')} to ${activeEnv()?.name || 'the environment'}`)
     pushHistory(data, snapshot, { status: res.status, time: res.timings.total })
   } catch (e) {
     if (e?.name === 'AbortError') return
@@ -658,19 +775,19 @@ function renderViewer() {
     const path = jpInput.value.trim()
     if (path) {
       try {
-        const q = query(res.json, path.startsWith('$') ? path : `$${path.startsWith('.') || path.startsWith('[') ? '' : '.'}${path}`)
+        const q = query(res.json, normPath(path))
         if (!q.found) {
           viewer.append(h('p', { class: 'empty-note', text: 'Nothing matches this path.' }))
           return
         }
-        viewer.append(renderJson(q.value))
+        viewer.append(renderJson(q.value, q.multi ? {} : { onPick, basePath: normPath(path) }))
       } catch (e) {
         $('#jp-error').textContent = e.message
-        viewer.append(renderJson(res.json))
+        viewer.append(renderJson(res.json, { onPick }))
       }
       return
     }
-    viewer.append(renderJson(res.json))
+    viewer.append(renderJson(res.json, { onPick }))
     return
   }
   if (res.bodyEncoding === 'base64') {
@@ -694,6 +811,61 @@ $('#copy-body').addEventListener('click', () => {
   if (!current) return
   copyText(current.json !== undefined ? JSON.stringify(current.json, null, 2) : current.body, 'Body copied')
 })
+
+/* ---- actions for a clicked JSON key or value ---- */
+const pickMenu = $('#pick-menu')
+let picked = null
+function onPick({ path, value, target }) {
+  picked = { path, value }
+  $('#pick-path').textContent = path
+  const last = /(?:\.|\[')([A-Za-z_$][\w$-]*)'?\]?$/.exec(path)
+  $('#pick-var').value = last ? last[1].replace(/-/g, '_') : ''
+  pickMenu.hidden = false
+  const r = target.getBoundingClientRect()
+  const w = pickMenu.offsetWidth
+  const ht = pickMenu.offsetHeight
+  pickMenu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`
+  pickMenu.style.top = `${r.bottom + ht + 8 > innerHeight ? Math.max(8, r.top - ht - 4) : r.bottom + 4}px`
+}
+function closePick() { pickMenu.hidden = true; picked = null }
+document.addEventListener('mousedown', (e) => { if (!pickMenu.hidden && !pickMenu.contains(e.target)) closePick() })
+viewer.addEventListener('scroll', closePick)
+function capturePicked() {
+  const name = $('#pick-var').value.trim()
+  if (!/^[\w.-]+$/.test(name)) { toast('Give the variable a name (letters, numbers, _ . -)'); $('#pick-var').focus(); return }
+  req.captures = req.captures.filter((c) => c.var !== name)
+  req.captures.push({ var: name, from: 'json', path: picked.path, on: true })
+  setEnvVar(name, asText(picked.value))
+  renderEnvSelect()
+  lastCaptured[name] = asText(picked.value)
+  renderCaptures()
+  changed()
+  toast(`Saved as {{${name}}}. Updates after every send.`)
+  closePick()
+}
+pickMenu.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]')
+  if (!b || !picked) return
+  const { path, value } = picked
+  const isObj = value !== null && typeof value === 'object'
+  switch (b.dataset.act) {
+    case 'copy-value': copyText(typeof value === 'string' ? value : JSON.stringify(value, null, 2), 'Value copied'); break
+    case 'copy-path': copyText(path, 'Path copied'); break
+    case 'filter': jpInput.value = path; renderViewer(); break
+    case 'test':
+      req.tests.push(isObj
+        ? { subject: 'json', prop: path, op: 'exists', value: '' }
+        : { subject: 'json', prop: path, op: 'eq', value: value === null ? 'null' : String(value) })
+      renderTests()
+      changed()
+      refreshTestResults()
+      toast('Check added')
+      break
+    case 'capture': capturePicked(); return
+  }
+  closePick()
+})
+$('#pick-var').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); capturePicked() } })
 
 function renderHeaders() {
   $('#r-headers').replaceChildren(...current.headers.map(([k, v]) => h('tr', {}, h('td', { text: k }), h('td', { text: v }))))
@@ -806,7 +978,7 @@ function renderSidebar() {
   const match = (r) => !q || r.name.toLowerCase().includes(q) || r.url.toLowerCase().includes(q)
 
   const saved = data.saved.filter(match)
-  savedList.replaceChildren(...saved.map((s) => sideItem({
+  const item = (s) => sideItem({
     method: s.method, name: s.name, title: s.url, active: req.savedId === s.id,
     onOpen: () => openRequest({ ...clone(s), id: uid(), savedId: s.id }),
     onDelete: () => {
@@ -815,7 +987,28 @@ function renderSidebar() {
       changed({ sidebar: true })
       toast(`Deleted “${s.name}”`)
     },
-  })))
+  })
+  const groups = new Map([['', []]])
+  for (const r of saved) {
+    if (!groups.has(r.folder || '')) groups.set(r.folder || '', [])
+    groups.get(r.folder || '').push(r)
+  }
+  data.collapsed = data.collapsed || {}
+  const nodes = []
+  for (const [folder, items] of groups) {
+    if (!folder) { nodes.push(...items.map(item)); continue }
+    const collapsed = !q && !!data.collapsed[folder]
+    nodes.push(h('li', { class: 'folder' },
+      h('div', { class: 'folder-head' },
+        h('button', {
+          type: 'button', class: 'folder-toggle', 'aria-expanded': String(!collapsed), title: folder,
+          onclick: () => { data.collapsed[folder] = !collapsed; save(); renderSidebar() },
+        }, h('span', { class: 'chev', text: collapsed ? '▸' : '▾' }), h('span', { class: 'folder-name', text: folder }), h('span', { class: 'folder-count', text: String(items.length) })),
+        h('button', { type: 'button', class: 'folder-run', title: `Run “${folder}”`, 'aria-label': `Run ${folder}`, text: '▶', onclick: () => openRunner(folder) })),
+      collapsed ? null : h('ul', { class: 'folder-items' }, ...items.map(item))))
+  }
+  savedList.replaceChildren(...nodes)
+  $('#folder-names').replaceChildren(...folderNames().map((f) => h('option', { value: f })))
   if (!saved.length) savedList.append(h('li', { class: 'side-empty', text: q ? 'No matches.' : 'Save a request with ⌘S.' }))
 
   const hist = data.history.filter((x) => match(x.request))
@@ -833,6 +1026,7 @@ function openRequest(r) {
   req = normalize(r)
   current = null
   lastResults = []
+  lastCaptured = {}
   jpInput.value = ''
   renderRequest()
   showRes('empty')
@@ -846,6 +1040,7 @@ function showList(name) {
   $$('#side-tabs [data-list]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.list === name)))
   $$('[data-list-panel]').forEach((l) => (l.hidden = l.dataset.listPanel !== name))
   $('#clear-history').hidden = name !== 'history' || !data.history.length
+  $('#run-all').hidden = name !== 'saved'
 }
 $('#side-tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-list]')
@@ -884,7 +1079,7 @@ $('#share').addEventListener('click', () => {
   for (const f of ['token', 'password', 'value']) {
     if (auth[f] && !/^\s*\{\{[\w.-]+\}\}\s*$/.test(auth[f])) { auth[f] = ''; stripped = true }
   }
-  const payload = { name: r.name, method: r.method, url: r.url, params: r.params, headers: r.headers, body: r.body, auth, tests: r.tests, settings: r.settings }
+  const payload = { name: r.name, method: r.method, url: r.url, params: r.params, headers: r.headers, body: r.body, auth, tests: r.tests, captures: r.captures, settings: r.settings }
   const link = `${location.origin}/#r=${b64urlEncode(JSON.stringify(payload))}`
   copyText(link, stripped ? 'Link copied (secrets left out)' : 'Share link copied')
 })
@@ -975,6 +1170,274 @@ $('#manage-env').addEventListener('click', () => {
 })
 envDialog.addEventListener('close', () => { renderEnvSelect(); changed() })
 
+/* ================= collection runner ================= */
+const runDialog = $('#run-dialog')
+let running = null
+
+function folderNames() { return [...new Set(data.saved.map((s) => s.folder).filter(Boolean))] }
+function runTargets() {
+  const f = $('#run-folder').value
+  return data.saved.filter((s) => !f || s.folder === f || s.folder.startsWith(`${f} / `))
+}
+const shortMethod = (m) => (m === 'DELETE' ? 'DEL' : m === 'OPTIONS' ? 'OPT' : m)
+
+function runRow(s) {
+  return h('button', { type: 'button', class: 'run-row', disabled: true },
+    h('span', { class: 'run-state', 'aria-hidden': 'true' }),
+    h('span', { class: `m m-${s.method}`, text: shortMethod(s.method) }),
+    h('span', { class: 'run-name', text: s.name }),
+    h('span', { class: 'run-tests' }),
+    h('span', { class: 'run-status' }),
+    h('span', { class: 'run-time' }))
+}
+function renderRunPreview() {
+  const targets = runTargets()
+  $('#run-list').replaceChildren(...targets.map(runRow))
+  if (!targets.length) $('#run-list').append(h('p', { class: 'empty-note', text: 'No saved requests here yet.' }))
+  $('#run-start').textContent = `Run ${targets.length}`
+  $('#run-start').disabled = !targets.length
+  $('#run-summary').hidden = true
+}
+function openRunner(folder = '') {
+  const sel = $('#run-folder')
+  sel.replaceChildren(new Option(`All saved requests (${data.saved.length})`, ''), ...folderNames().map((f) => new Option(f, f)))
+  sel.value = folderNames().includes(folder) ? folder : ''
+  renderRunPreview()
+  closeSide()
+  runDialog.showModal()
+}
+$('#run-folder').addEventListener('change', () => { if (!running) renderRunPreview() })
+$('#run-close').addEventListener('click', () => runDialog.close())
+runDialog.addEventListener('close', () => running?.abort())
+runDialog.addEventListener('click', (e) => { if (e.target === runDialog) runDialog.close() })
+$('#run-all').addEventListener('click', () => openRunner())
+
+async function startRun() {
+  if (running) { running.abort(); return }
+  const targets = runTargets()
+  if (!targets.length) return
+  const rows = targets.map(runRow)
+  $('#run-list').replaceChildren(...rows)
+  const summary = $('#run-summary')
+  summary.hidden = false
+  summary.className = 'run-summary'
+  running = new AbortController()
+  const { signal } = running
+  $('#run-start').textContent = 'Stop'
+  $('#run-folder').disabled = true
+  const stopOnFail = $('#run-stop').checked
+  let passed = 0
+  let failed = 0
+  let checks = 0
+  let checksOk = 0
+  const t0 = performance.now()
+
+  for (let i = 0; i < targets.length; i++) {
+    if (signal.aborted) break
+    const saved = targets[i]
+    const r0 = normalize(clone(saved))
+    const row = rows[i]
+    row.classList.add('running')
+    row.scrollIntoView({ block: 'nearest' })
+    summary.textContent = `Running ${i + 1} of ${targets.length}…`
+    const r = resolve(r0)
+    let res = null
+    let err = null
+    if (!r.url) err = { kind: 'url', message: 'No URL' }
+    else if (r.missing.length) err = { kind: 'var', message: `Unknown variable {{${r.missing[0]}}}` }
+    else {
+      try { res = await execute(r, r0.settings, signal) } catch (e) {
+        if (e?.name === 'AbortError') { row.classList.remove('running'); break }
+        err = e?.kind ? e : { kind: 'network', message: e?.message || 'Request failed' }
+      }
+    }
+    let results = []
+    if (res) {
+      applyCaptures(r0, res)
+      results = r0.tests.map((t) => runCheck(t, res))
+    }
+    const okChecks = results.filter((x) => x.pass).length
+    checks += results.length
+    checksOk += okChecks
+    const ok = !!res && (r0.tests.length ? okChecks === r0.tests.length : res.status < 400)
+    ok ? passed++ : failed++
+    row.classList.remove('running')
+    row.classList.add(ok ? 'pass' : 'fail')
+    $('.run-state', row).textContent = ok ? '✓' : '✕'
+    $('.run-tests', row).textContent = res ? (r0.tests.length ? `${okChecks}/${r0.tests.length} checks` : 'no checks') : err.message
+    $('.run-tests', row).title = res ? results.filter((x) => !x.pass).map((x) => x.detail).join('\n') : err.message
+    const st = $('.run-status', row)
+    st.textContent = res ? String(res.status) : 'ERR'
+    st.className = `run-status status-pill s${res ? String(res.status)[0] : '5'}`
+    $('.run-time', row).textContent = res ? formatMs(res.timings.total) : ''
+    row.disabled = false
+    row.title = 'Open this request with its response'
+    row.onclick = () => {
+      runDialog.close()
+      openRequest({ ...clone(saved), id: uid(), savedId: saved.id })
+      if (res) { current = res; renderResponse() } else showError(err)
+    }
+    pushHistory(data, r0, { status: res ? res.status : 'ERR', time: res ? res.timings.total : null })
+    if (!ok && stopOnFail) break
+    if (i < targets.length - 1) await sleep(150)
+  }
+
+  const ran = passed + failed
+  const secs = formatMs(performance.now() - t0)
+  summary.className = `run-summary ${failed ? 'bad' : 'ok'}`
+  summary.replaceChildren(
+    h('b', { text: failed ? `${failed} failed` : 'All passed' }),
+    ` · ${passed}/${ran} requests passed${checks ? ` · ${checksOk}/${checks} checks` : ''} · ${secs}${ran < targets.length ? ` · ${targets.length - ran} not run` : ''}`)
+  running = null
+  $('#run-start').textContent = 'Run again'
+  $('#run-folder').disabled = false
+  save()
+  renderSidebar()
+}
+$('#run-start').addEventListener('click', startRun)
+
+/* ================= import & export ================= */
+const importDialog = $('#import-dialog')
+const importText = $('#import-text')
+const importPreview = $('#import-preview')
+const importGo = $('#import-go')
+let pendingImport = null
+let importToken = 0
+
+async function analyzeImport(text, sourceUrl) {
+  const token = ++importToken
+  pendingImport = null
+  importGo.disabled = true
+  importPreview.className = 'import-preview'
+  const t = text.trim()
+  if (!t) { importPreview.textContent = ''; return }
+  try {
+    let out
+    if (isCurl(t)) {
+      out = { kind: 'cURL command', curl: t, requests: [], env: null }
+      importPreview.textContent = 'A cURL command. It opens as a new request.'
+    } else {
+      importPreview.textContent = 'Reading…'
+      const doc = await parseDocument(t)
+      out = convert(doc, sourceUrl)
+      if (token !== importToken) return
+      const n = out.requests.length
+      if (!n) throw new Error(`That ${out.kind} has no requests in it.`)
+      const folders = new Set(out.requests.map((r) => r.folder).filter(Boolean)).size
+      importPreview.textContent = `${out.kind} “${out.name}”: ${n} request${n === 1 ? '' : 's'}${folders > 1 ? ` in ${folders} folders` : ''}${out.env ? `, plus an environment with ${out.env.vars.length} variable${out.env.vars.length === 1 ? '' : 's'}` : ''}.`
+    }
+    if (token !== importToken) return
+    pendingImport = out
+    importGo.disabled = false
+    importPreview.classList.add('ok')
+  } catch (e) {
+    if (token !== importToken) return
+    importPreview.textContent = e.message || String(e)
+    importPreview.classList.add('bad')
+  }
+}
+importText.addEventListener('input', debounce(() => analyzeImport(importText.value, ''), 300))
+$('#import-fetch').addEventListener('click', async () => {
+  const url = $('#import-url').value.trim()
+  if (!url) { $('#import-url').focus(); return }
+  const btn = $('#import-fetch')
+  btn.disabled = true
+  importPreview.className = 'import-preview'
+  importPreview.textContent = 'Fetching…'
+  try {
+    const { text, url: finalUrl } = await fetchText(/^https?:\/\//i.test(url) ? url : `https://${url}`)
+    importText.value = text
+    await analyzeImport(text, finalUrl)
+  } catch (e) {
+    importPreview.textContent = e.message || 'Could not fetch that URL.'
+    importPreview.className = 'import-preview bad'
+  } finally {
+    btn.disabled = false
+  }
+})
+$('#import-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#import-fetch').click() } })
+$('#import-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0]
+  if (!file) return
+  importText.value = await file.text()
+  analyzeImport(importText.value, '')
+  e.target.value = ''
+})
+importGo.addEventListener('click', () => {
+  const out = pendingImport
+  if (!out) return
+  importDialog.close()
+  if (out.curl) { importCurl(out.curl); return }
+  const reqs = out.requests.map((r) => ({ ...normalize(r), id: uid(), savedId: null, example: false }))
+  data.saved.unshift(...reqs)
+  if (out.env) {
+    const env = { id: uid(), name: out.env.name || 'Imported', vars: out.env.vars }
+    data.envs.list.push(env)
+    data.envs.activeId = env.id
+    renderEnvSelect()
+  }
+  showList('saved')
+  openRequest({ ...clone(reqs[0]), id: uid(), savedId: reqs[0].id })
+  toast(`Imported ${reqs.length} request${reqs.length === 1 ? '' : 's'}${out.env ? ` · switched to the “${out.env.name}” environment` : ''}`)
+})
+function openImport() {
+  importText.value = ''
+  importPreview.textContent = ''
+  importPreview.className = 'import-preview'
+  importGo.disabled = true
+  pendingImport = null
+  closeSide()
+  importDialog.showModal()
+  $('#import-url').focus()
+}
+$('#open-import').addEventListener('click', openImport)
+
+function exportPostman() {
+  if (!data.saved.length) { toast('Nothing saved to export'); return }
+  const doc = toPostman(data.saved, activeEnv()?.vars || [])
+  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' })
+  const a = h('a', { href: URL.createObjectURL(blob), download: 'tracer.postman_collection.json' })
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  toast(`Exported ${data.saved.length} requests`)
+}
+$('#export-postman').addEventListener('click', exportPostman)
+
+/* ================= theme ================= */
+function toggleTheme() {
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
+  document.documentElement.dataset.theme = t
+  try { localStorage.setItem('tracer:theme', t) } catch { /* private mode */ }
+}
+$('#theme').addEventListener('click', toggleTheme)
+
+/* ================= command palette ================= */
+const k = (s) => (isMac ? s : s.replace('⌘', 'Ctrl '))
+const palette = createPalette(() => [
+  { group: 'Actions', label: 'Send request', keys: k('⌘↵'), icon: '↵', run: send },
+  { group: 'Actions', label: 'Save request', keys: k('⌘S'), icon: '⤓', run: saveRequest },
+  { group: 'Actions', label: 'New request', icon: '+', run: () => { openRequest(blankRequest()); el.url.focus() } },
+  { group: 'Actions', label: 'Run collection…', icon: '▶', run: () => openRunner() },
+  { group: 'Actions', label: 'Import Postman, OpenAPI or cURL…', icon: '⇣', run: openImport },
+  { group: 'Actions', label: 'Export saved requests as Postman', icon: '⇡', run: exportPostman },
+  { group: 'Actions', label: 'Generate code…', icon: '</>', run: () => $('#open-code').click() },
+  { group: 'Actions', label: 'Copy share link', icon: '⧉', run: () => $('#share').click() },
+  { group: 'Actions', label: 'Manage environments…', icon: '{}', run: () => $('#manage-env').click() },
+  { group: 'Actions', label: req.settings.mode === 'browser' ? 'Send through the Tracer server' : 'Send from my browser', icon: '⇄', run: () => modeToggle.click() },
+  { group: 'Actions', label: 'Toggle dark mode', icon: '◐', run: toggleTheme },
+  ...data.envs.list.map((e) => ({
+    group: 'Environments', label: `Use ${e.name}`, icon: e.id === data.envs.activeId ? '●' : '○',
+    run: () => { data.envs.activeId = e.id; renderEnvSelect(); changed(); toast(`Environment: ${e.name}`) },
+  })),
+  ...data.saved.map((s) => ({
+    group: 'Saved requests', label: s.name, hint: s.folder || shortUrl(s.url), method: s.method,
+    run: () => openRequest({ ...clone(s), id: uid(), savedId: s.id }),
+  })),
+])
+$('#open-palette').addEventListener('click', () => palette.open())
+
 /* ================= mobile sidebar ================= */
 const side = $('#side')
 const scrim = $('#scrim')
@@ -987,9 +1450,14 @@ document.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey
   if (mod && e.key === 'Enter') { e.preventDefault(); send() }
   else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveRequest() }
+  else if (mod && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    if (!document.querySelector('dialog[open]')) palette.open()
+  }
+  else if (e.key === 'Escape' && !pickMenu.hidden) closePick()
   else if (e.key === 'Escape' && side.classList.contains('open')) closeSide()
 })
-if (!/Mac|iPhone|iPad/.test(navigator.platform)) $$('kbd').forEach((k) => (k.textContent = k.textContent.replace('⌘', 'Ctrl ')))
+if (!isMac) $$('kbd').forEach((k) => (k.textContent = k.textContent.replace('⌘', 'Ctrl ')))
 
 /* ================= quick start ================= */
 function renderQuick() {

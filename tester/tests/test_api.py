@@ -103,3 +103,59 @@ class AppPageTests(SimpleTestCase):
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "Tracer")
+
+
+
+class ParseViewTests(SimpleTestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def parse(self, text):
+        return self.client.post("/api/parse/", {"text": text}, format="json")
+
+    def test_json(self):
+        r = self.parse('{"openapi": "3.0.0", "paths": {}}')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["format"], "json")
+        self.assertEqual(r.data["data"]["openapi"], "3.0.0")
+
+    def test_yaml_with_dates(self):
+        r = self.parse("openapi: 3.0.0\ninfo:\n  title: Pets\n  date: 2024-01-02\npaths: {}\n")
+        self.assertEqual(r.data["format"], "yaml")
+        self.assertEqual(r.data["data"]["info"]["title"], "Pets")
+        self.assertEqual(r.data["data"]["info"]["date"], "2024-01-02")
+
+    def test_unsafe_yaml_is_rejected(self):
+        r = self.parse("!!python/object/apply:os.system ['echo hi']")
+        self.assertEqual(r.status_code, 400)
+
+    def test_yaml_anchors_are_allowed(self):
+        r = self.parse("base: &b {type: string}\nname: *b\nemail: *b\n")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["data"]["email"], {"type": "string"})
+
+    def test_alias_bomb_is_rejected(self):
+        lines = ['a0: &a0 ["x","x","x","x","x","x","x","x","x"]']
+        for i in range(1, 10):
+            refs = ",".join([f"*a{i - 1}"] * 9)
+            lines.append(f"a{i}: &a{i} [{refs}]")
+        r = self.parse("\n".join(lines))  # 9^10 nodes once expanded
+        self.assertEqual(r.status_code, 400)
+
+    def test_recursive_yaml_is_rejected(self):
+        self.assertEqual(self.parse("a: &a [*a]").status_code, 400)
+
+    def test_bad_input(self):
+        self.assertEqual(self.parse("just words").status_code, 400)
+        self.assertEqual(self.client.post("/api/parse/", {}, format="json").status_code, 400)
+        self.assertEqual(self.parse("key: [unclosed").status_code, 400)
+
+
+class DemoLoginTests(SimpleTestCase):
+    def test_login(self):
+        client = APIClient()
+        ok = client.post("/demo/login/", {"username": "neo", "password": "tracer"}, format="json")
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.data["access_token"], "demo-token")
+        bad = client.post("/demo/login/", {"username": "neo", "password": "x"}, format="json")
+        self.assertEqual(bad.status_code, 401)

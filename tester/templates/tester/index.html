@@ -11,6 +11,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'tester/css/app.css' %}">
+  <script>
+    try {
+      var t = localStorage.getItem('tracer:theme')
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      document.documentElement.dataset.theme = t
+    } catch (e) {}
+  </script>
 </head>
 <body>
 <div class="app" id="app">
@@ -44,6 +51,14 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1"/></svg><span>Share</span>
       </button>
       <button class="btn btn-dark" id="save" type="button">Save</button>
+      <span class="top-div" aria-hidden="true"></span>
+      <button class="icon-btn" id="open-palette" type="button" aria-label="Command palette" title="Command palette (⌘K)">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5a2 2 0 1 0 0 4h5a2 2 0 1 0 0-4 2 2 0 0 0-2 2v7a2 2 0 1 0 2-2h-5a2 2 0 1 0 0 4 2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2Z"/></svg>
+      </button>
+      <button class="icon-btn" id="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+        <svg viewBox="0 0 16 16" aria-hidden="true" class="i-moon"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5Z"/></svg>
+        <svg viewBox="0 0 16 16" aria-hidden="true" class="i-sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>
+      </button>
     </div>
   </header>
 
@@ -54,6 +69,9 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
         <input id="search" type="search" placeholder="Search" aria-label="Search saved requests and history">
       </label>
+      <button class="icon-btn new-btn" id="open-import" type="button" aria-label="Import or export" title="Import Postman, OpenAPI or cURL · Export">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7M5 6.5l3 3 3-3M3 11v2.5h10V11"/></svg>
+      </button>
       <button class="icon-btn new-btn" id="new-request" type="button" aria-label="New request" title="New request">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
       </button>
@@ -61,6 +79,7 @@
     <div class="side-tabs" id="side-tabs" role="tablist">
       <button role="tab" data-list="saved" aria-selected="true">Saved</button>
       <button role="tab" data-list="history">History</button>
+      <button class="link" id="run-all" type="button" title="Run every saved request in order">▶ Run all</button>
       <button class="link" id="clear-history" type="button" hidden>Clear</button>
     </div>
     <div class="side-scroll">
@@ -95,17 +114,26 @@
           <button role="tab" data-tab="body">Body<i data-count="body"></i></button>
           <button role="tab" data-tab="auth">Auth<i data-count="auth"></i></button>
           <button role="tab" data-tab="tests">Tests<i data-count="tests"></i></button>
+          <button role="tab" data-tab="capture">Capture<i data-count="capture"></i></button>
           <button role="tab" data-tab="settings">Settings</button>
         </div>
 
         <div class="panel" data-panel="params">
           <div class="kv" id="params-kv"></div>
-          <p class="panel-note">Query parameters stay in sync with the URL.</p>
+          <textarea class="bulk" id="params-bulk" spellcheck="false" hidden aria-label="Parameters, one per line" placeholder="page=1&#10;limit=20&#10;# disabled=true"></textarea>
+          <div class="panel-foot">
+            <p class="panel-note">Query parameters stay in sync with the URL.</p>
+            <button class="link" type="button" data-bulk="params">Bulk edit</button>
+          </div>
         </div>
 
         <div class="panel" data-panel="headers" hidden>
           <div class="kv" id="headers-kv"></div>
-          <p class="panel-note">Use <code>{% templatetag openvariable %}name{% templatetag closevariable %}</code> anywhere to insert an environment variable.</p>
+          <textarea class="bulk" id="headers-bulk" spellcheck="false" hidden aria-label="Headers, one per line" placeholder="Accept: application/json&#10;X-Request-ID: {% templatetag openvariable %}id{% templatetag closevariable %}&#10;# Cache-Control: no-cache"></textarea>
+          <div class="panel-foot">
+            <p class="panel-note">Use <code>{% templatetag openvariable %}name{% templatetag closevariable %}</code> anywhere to insert an environment variable.</p>
+            <button class="link" type="button" data-bulk="headers">Bulk edit</button>
+          </div>
         </div>
 
         <div class="panel panel-fill" data-panel="body" hidden>
@@ -115,6 +143,7 @@
               <button type="button" data-v="json">json</button>
               <button type="button" data-v="form">form</button>
               <button type="button" data-v="text">text</button>
+              <button type="button" data-v="graphql">graphql</button>
             </div>
             <button class="link" id="format-json" type="button">Format</button>
           </div>
@@ -124,6 +153,11 @@
             <p class="field-error" id="body-error"></p>
           </div>
           <div id="body-form" hidden><div class="kv" id="form-kv"></div></div>
+          <div id="body-graphql" class="gql" hidden>
+            <label class="gql-part gql-query"><span>Query</span><textarea id="gql-query" spellcheck="false" placeholder="query {&#10;  viewer { login }&#10;}"></textarea></label>
+            <label class="gql-part"><span>Variables (JSON)</span><textarea id="gql-vars" spellcheck="false" placeholder="{ }"></textarea></label>
+            <p class="field-error" id="gql-error"></p>
+          </div>
         </div>
 
         <div class="panel" data-panel="auth" hidden>
@@ -164,6 +198,14 @@
           <p class="panel-note">Checks run after every response. No scripting needed.</p>
         </div>
 
+        <div class="panel" data-panel="capture" hidden>
+          <div id="captures-list" class="tests"></div>
+          <button class="btn btn-line" id="add-capture" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg> Add capture
+          </button>
+          <p class="panel-note">After each response, save a value into the active environment, such as a login token as <code>{% templatetag openvariable %}token{% templatetag closevariable %}</code>, so the next request can use it. Tip: click any value in a JSON response to capture it.</p>
+        </div>
+
         <div class="panel" data-panel="settings" hidden>
           <p class="field-label">Send from</p>
           <div class="mode-cards" id="mode">
@@ -176,6 +218,11 @@
               <span>Reaches localhost and private networks. The API must allow CORS.</span>
             </button>
           </div>
+          <label class="field field-inline">
+            <span>Folder</span>
+            <input id="folder" list="folder-names" spellcheck="false" placeholder="No folder">
+          </label>
+          <datalist id="folder-names"></datalist>
           <label class="toggle">
             <input type="checkbox" id="follow">
             <span class="toggle-ui" aria-hidden="true"></span>
@@ -310,6 +357,75 @@
     </div>
   </form>
 </dialog>
+
+<!-- command palette -->
+<dialog class="modal palette" id="palette" aria-label="Command palette">
+  <div class="pal-search">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+    <input id="palette-input" placeholder="Search requests and actions" aria-label="Search requests and actions" autocomplete="off" spellcheck="false">
+    <kbd>esc</kbd>
+  </div>
+  <ul class="pal-list" id="palette-list" role="listbox"></ul>
+</dialog>
+
+<!-- collection runner -->
+<dialog class="modal modal-wide" id="run-dialog" aria-labelledby="run-title">
+  <div class="modal-inner">
+    <header class="modal-head">
+      <div>
+        <h3 id="run-title">Run collection</h3>
+        <p>Sends saved requests in order with the active environment. Values captured by one request are available to the next.</p>
+      </div>
+      <button class="icon-btn" type="button" id="run-close" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+    </header>
+    <div class="run-controls">
+      <label class="run-select"><span>Run</span><select id="run-folder" aria-label="Which requests to run"></select></label>
+      <label class="toggle"><input type="checkbox" id="run-stop"><span class="toggle-ui" aria-hidden="true"></span>Stop at first failure</label>
+      <button class="btn btn-dark" id="run-start" type="button">Run</button>
+    </div>
+    <div class="run-summary" id="run-summary" hidden></div>
+    <div class="run-list" id="run-list"></div>
+  </div>
+</dialog>
+
+<!-- import / export -->
+<dialog class="modal modal-wide" id="import-dialog" aria-labelledby="import-title">
+  <form method="dialog" class="modal-inner" id="import-form">
+    <header class="modal-head">
+      <div>
+        <h3 id="import-title">Import</h3>
+        <p>A Postman collection (v2.1), an OpenAPI 3 or Swagger 2 spec (JSON or YAML), or a cURL command.</p>
+      </div>
+      <button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+    </header>
+    <div class="import-row">
+      <input id="import-url" spellcheck="false" placeholder="https://petstore3.swagger.io/api/v3/openapi.json" aria-label="Spec or collection URL">
+      <button class="btn btn-line" id="import-fetch" type="button">Fetch</button>
+      <label class="btn btn-line file-btn">Choose file<input type="file" id="import-file" accept=".json,.yaml,.yml,.txt"></label>
+    </div>
+    <textarea class="import-text" id="import-text" spellcheck="false" placeholder="…or paste it here"></textarea>
+    <p class="import-preview" id="import-preview"></p>
+    <div class="modal-foot split-foot">
+      <div class="foot-left">
+        <button class="btn btn-ghost" id="export-postman" type="button">Export saved as Postman</button>
+      </div>
+      <button class="btn btn-dark" id="import-go" type="button" disabled>Import</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- actions for a clicked JSON value -->
+<div class="pick-menu" id="pick-menu" role="menu" hidden>
+  <p class="pick-path" id="pick-path"></p>
+  <button type="button" role="menuitem" data-act="copy-value">Copy value</button>
+  <button type="button" role="menuitem" data-act="copy-path">Copy JSON path</button>
+  <button type="button" role="menuitem" data-act="filter">Filter to this</button>
+  <button type="button" role="menuitem" data-act="test">Add check: equals this value</button>
+  <div class="pick-capture">
+    <input id="pick-var" spellcheck="false" placeholder="variable name" aria-label="Variable name">
+    <button type="button" role="menuitem" data-act="capture">Capture</button>
+  </div>
+</div>
 
 <datalist id="header-names">
   <option>Accept</option><option>Accept-Encoding</option><option>Accept-Language</option>

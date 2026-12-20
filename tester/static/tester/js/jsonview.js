@@ -1,8 +1,17 @@
-/* Collapsible JSON tree. Children render the first time a node is opened, so big responses stay fast. */
+/*
+ * Collapsible JSON tree. Children render the first time a node is opened, so big responses stay fast.
+ * Every key and value knows its JSON path; clicking one calls onPick({ path, value, target }).
+ */
 import { h } from './util.js'
 
 const AUTO_OPEN_DEPTH = 3
 const MAX_CHILDREN = 500
+
+export function childPath(parent, key, isIndex) {
+  if (isIndex) return `${parent}[${key}]`
+  if (/^[A-Za-z_$][\w$-]*$/.test(key)) return `${parent}.${key}`
+  return `${parent}['${String(key).replace(/'/g, '')}']`
+}
 
 function primitive(v) {
   if (v === null) return h('span', { class: 'jt-null', text: 'null' })
@@ -14,16 +23,27 @@ function primitive(v) {
   }
 }
 
-function node(key, value, depth, isLast, isIndex) {
+function pickable(elNode, path, value, onPick) {
+  if (!onPick) return elNode
+  elNode.classList.add('jt-pick')
+  elNode.title = `${path}  (click for actions)`
+  elNode.addEventListener('click', (e) => {
+    e.stopPropagation()
+    onPick({ path, value, target: elNode })
+  })
+  return elNode
+}
+
+function node(key, value, depth, isLast, isIndex, path, onPick) {
   const li = h('li')
   const keyEl = key === undefined ? null : [
-    h('span', { class: isIndex ? 'jt-p' : 'jt-key', text: isIndex ? '' : JSON.stringify(key) }),
+    isIndex ? null : pickable(h('span', { class: 'jt-key', text: JSON.stringify(key) }), path, value, onPick),
     isIndex ? null : h('span', { class: 'jt-p', text: ': ' }),
   ]
   const comma = isLast ? null : h('span', { class: 'jt-p', text: ',' })
 
   if (value === null || typeof value !== 'object') {
-    li.append(...[keyEl, primitive(value), comma].flat().filter(Boolean))
+    li.append(...[keyEl, pickable(primitive(value), path, value, onPick), comma].flat().filter(Boolean))
     return li
   }
 
@@ -46,8 +66,9 @@ function node(key, value, depth, isLast, isIndex) {
 
   const setOpen = (on) => {
     if (on && !rendered) {
+      const shown = Math.min(entries.length, MAX_CHILDREN)
       entries.slice(0, MAX_CHILDREN).forEach(([k, v], i) => {
-        list.append(node(k, v, depth + 1, i === Math.min(entries.length, MAX_CHILDREN) - 1 && entries.length <= MAX_CHILDREN, isArr))
+        list.append(node(k, v, depth + 1, i === shown - 1 && entries.length <= MAX_CHILDREN, isArr, childPath(path, k, isArr), onPick))
       })
       if (entries.length > MAX_CHILDREN) {
         list.append(h('li', { class: 'jt-null', text: `… ${entries.length - MAX_CHILDREN} more (see Raw)` }))
@@ -68,6 +89,7 @@ function node(key, value, depth, isLast, isIndex) {
   return li
 }
 
-export function renderJson(value) {
-  return h('ul', { class: 'jt' }, node(undefined, value, 0, true, false))
+/** basePath is the JSON path of `value` inside the full response ('$' for the whole body). */
+export function renderJson(value, { onPick, basePath = '$' } = {}) {
+  return h('ul', { class: 'jt' }, node(undefined, value, 0, true, false, basePath, onPick))
 }

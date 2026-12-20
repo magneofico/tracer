@@ -1,4 +1,7 @@
+import json
 import time
+
+import yaml
 
 from django.conf import settings
 from django.core.cache import cache
@@ -61,3 +64,77 @@ class SendView(APIView):
         except TracerError as exc:
             return Response({"ok": False, "error": {"kind": exc.kind, "message": exc.message}})
         return Response({"ok": True, **result.__dict__})
+
+
+MAX_SPEC_BYTES = 3 * 1024 * 1024
+
+
+MAX_SPEC_NODES = 200_000
+
+
+def expanded_size(value, limit=MAX_SPEC_NODES):
+    """
+    How many nodes the document has once YAML aliases are expanded, as JSON output would.
+    Shared nodes are sized once (memo), so an alias bomb is measured without being built.
+    Raises ValueError on a cycle or once the count passes `limit`.
+    """
+    memo, active = {}, set()
+
+    def size(v):
+        if not isinstance(v, (dict, list)):
+            return 1
+        key = id(v)
+        if key in memo:
+            return memo[key]
+        if key in active:
+            raise ValueError("cycle")
+        active.add(key)
+        children = v.values() if isinstance(v, dict) else v
+        total = 1
+        for child in children:
+            total += size(child)
+            if total > limit:
+                raise ValueError("too large")
+        active.discard(key)
+        memo[key] = total
+        return total
+
+    return size(value)
+
+
+class ParseView(APIView):
+    """
+    Turn pasted JSON or YAML (an OpenAPI spec, a Postman collection) into JSON.
+    YAML is parsed with safe_load, so no Python objects can be constructed.
+    """
+
+    def post(self, request):
+        if rate_limited(request):
+            return Response({"detail": "Too many requests. Wait a minute and try again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        text = request.data.get("text") if isinstance(request.data, dict) else None
+        if not isinstance(text, str) or not text.strip():
+            return Response({"detail": "Send the document as {\"text\": \"...\"}."}, status=status.HTTP_400_BAD_REQUEST)
+        if len(text.encode()) > MAX_SPEC_BYTES:
+            return Response({"detail": "The document is larger than 3 MB."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            data = json.loads(text)
+            fmt = "json"
+        except ValueError:
+            try:
+                data = yaml.safe_load(text)
+                fmt = "yaml"
+            except yaml.YAMLError as exc:
+                mark = getattr(exc, "problem_mark", None)
+                where = f" (line {mark.line + 1})" if mark else ""
+                return Response({"detail": f"This is neither valid JSON nor YAML{where}."}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(data, (dict, list)):
+            return Response({"detail": "Expected an object, such as a spec or a collection."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            expanded_size(data)
+        except (ValueError, RecursionError):
+            return Response(
+                {"detail": "The document expands to too many nodes or refers to itself (check its YAML anchors)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # round-trip through JSON so dates and other YAML types become plain strings
+        return Response({"format": fmt, "data": json.loads(json.dumps(data, default=str))})
