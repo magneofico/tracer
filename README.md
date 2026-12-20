@@ -58,6 +58,7 @@ browser can run in a terminal or a GitHub Actions job.
 
 ```bash
 pip install git+https://github.com/magneofico/tracer
+# no git? pip install https://github.com/magneofico/tracer/archive/main.zip
 tracer init                    # writes an example collection to ./api-tests
 tracer run api-tests -e demo   # runs it against https://tracer-http.vercel.app
 ```
