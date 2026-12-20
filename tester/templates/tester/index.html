@@ -6,15 +6,15 @@
   <title>Tracer · the API client that shows its work</title>
   <meta name="description" content="Tracer is a fast, sign-in-free API client built on Django. Paste a cURL, send, and see DNS, TLS and server timing, no-code tests, code export and shareable links.">
   <meta name="theme-color" content="#ffffff">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%230a0a0a'/><rect x='6' y='8' width='6' height='3' fill='%23a78bfa'/><rect x='10' y='14' width='8' height='3' fill='%2360a5fa'/><rect x='16' y='20' width='10' height='3' fill='%2334d399'/></svg>">
+  <link rel="icon" type="image/svg+xml" href="{% static 'tester/img/icon.svg' %}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'tester/css/app.css' %}">
   <script>
     try {
       var t = localStorage.getItem('tracer:theme')
-      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      if (t !== 'dark') t = 'light'
       document.documentElement.dataset.theme = t
     } catch (e) {}
   </script>
@@ -28,14 +28,20 @@
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></svg>
     </button>
     <a class="brand" href="/" aria-label="Tracer home">
-      <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="brand-name">Tracer</span>
+      <span class="brand-mascot" id="brand-mascot"></span>
+      <span class="brand-name">tracer</span>
+      <span class="brand-tag">v2</span>
     </a>
     <span class="top-sep" aria-hidden="true"></span>
     <div class="title-wrap">
       <span class="dirty" id="dirty" title="Unsaved changes" hidden></span>
       <input class="title" id="title" aria-label="Request name" spellcheck="false">
     </div>
+    <button class="cmdk" id="open-palette" type="button" aria-label="Search requests and commands" title="Search requests and commands (⌘K)">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+      <span class="cmdk-text">Search or run a command…</span>
+      <kbd>⌘K</kbd>
+    </button>
     <div class="top-right">
       <label class="env">
         <span class="env-label">env</span>
@@ -50,11 +56,8 @@
       <button class="btn btn-ghost" id="share" type="button" title="Copy a share link">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1"/></svg><span>Share</span>
       </button>
-      <button class="btn btn-dark" id="save" type="button">Save</button>
+      <button class="btn btn-line" id="save" type="button">Save</button>
       <span class="top-div" aria-hidden="true"></span>
-      <button class="icon-btn" id="open-palette" type="button" aria-label="Command palette" title="Command palette (⌘K)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5a2 2 0 1 0 0 4h5a2 2 0 1 0 0-4 2 2 0 0 0-2 2v7a2 2 0 1 0 2-2h-5a2 2 0 1 0 0 4 2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2Z"/></svg>
-      </button>
       <button class="icon-btn" id="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
         <svg viewBox="0 0 16 16" aria-hidden="true" class="i-moon"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5Z"/></svg>
         <svg viewBox="0 0 16 16" aria-hidden="true" class="i-sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>
@@ -234,20 +237,22 @@
       <!-- response -->
       <section class="pane res" id="res" aria-label="Response" aria-live="polite">
         <div class="res-state" id="res-empty">
-          <div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-          <h2>No response yet</h2>
+          <div class="stage" id="m-empty"></div>
+          <p class="mood-caption" id="mood-caption"><code>idle</code> waiting for a request</p>
+          <div class="moods" id="moods" role="group" aria-label="What the cloud's weather means"></div>
+          <h2>Ready when you are</h2>
           <p>Send a request, or start from an example.</p>
           <div class="quick" id="quick"></div>
           <p class="hint-keys"><kbd>⌘</kbd><kbd>↵</kbd> send · <kbd>⌘</kbd><kbd>S</kbd> save · paste a cURL into the URL bar</p>
         </div>
 
         <div class="res-state" id="res-loading" hidden>
-          <div class="bars live" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-          <p>Waiting for <span id="loading-host"></span></p>
+          <div class="stage" id="m-loading"></div>
+          <p class="loading-line"><span class="dim">→</span> waiting for <span id="loading-host"></span></p>
         </div>
 
         <div class="res-state" id="res-error" hidden>
-          <div class="err-icon" aria-hidden="true">!</div>
+          <div class="stage" id="m-error"></div>
           <h2 id="err-title">Request failed</h2>
           <p id="err-msg"></p>
           <button class="btn btn-line" id="err-switch" type="button" hidden>Switch to browser mode</button>

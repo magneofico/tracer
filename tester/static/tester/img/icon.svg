@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="f-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop class="m-bg1" offset="0" stop-color="#47a9ff"/><stop class="m-bg2" offset="1" stop-color="#a9d2ff"/>
+    </linearGradient>
+    <linearGradient id="f-cl" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="124">
+      <stop class="m-cl1" offset="0" stop-color="#ffffff"/><stop class="m-cl2" offset="1" stop-color="#d4e9ff"/>
+    </linearGradient>
+    <radialGradient id="f-sun" cx=".42" cy=".4" r=".62">
+      <stop offset="0" stop-color="#fffbd1"/><stop offset=".55" stop-color="#ffd84a"/><stop offset="1" stop-color="#ffae1f"/>
+    </radialGradient>
+    <clipPath id="f-tile"><rect width="120" height="120" rx="30"/></clipPath>
+    <clipPath id="f-ec"><ellipse rx="11.5" ry="12.5"/></clipPath>
+    <mask id="f-moon"><rect width="120" height="120" fill="#fff"/><circle cx="50" cy="27" r="15" fill="#000"/></mask>
+    <filter id="f-soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="f-shine" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="2.6"/></filter>
+  </defs>
+  <g clip-path="url(#f-tile)">
+    <rect width="120" height="120" fill="url(#f-bg)"/>
+    <ellipse cx="96" cy="18" rx="34" ry="20" fill="#fff" opacity=".16" filter="url(#f-soft)"/>
+    <g class="m-sun" opacity="0">
+      <circle cx="33" cy="37" r="27" fill="#fff2a1" opacity=".55" filter="url(#f-soft)"/>
+      <circle cx="33" cy="37" r="18" fill="url(#f-sun)"/>
+    </g>
+    <g class="m-moon" opacity="0">
+      <circle cx="40" cy="34" r="22" fill="#c7d2fe" opacity=".25" filter="url(#f-soft)"/>
+      <circle cx="40" cy="34" r="16" fill="#eef1ff" mask="url(#f-moon)"/>
+      <circle class="m-star" cx="86" cy="22" r="1.6" fill="#fff"/>
+      <circle class="m-star" cx="104" cy="40" r="1.1" fill="#fff"/>
+      <circle class="m-star" cx="70" cy="12" r="1" fill="#fff"/>
+    </g>
+    <g class="m-body">
+      <g class="m-cloud" fill="url(#f-cl)" opacity=".95">
+        <circle cx="28" cy="82" r="24"/>
+        <circle cx="61" cy="66" r="31"/>
+        <circle cx="97" cy="81" r="23"/>
+        <rect x="-10" y="82" width="140" height="50"/>
+      </g>
+      <ellipse cx="50" cy="52" rx="19" ry="7" fill="#fff" opacity=".7" filter="url(#f-shine)"/>
+      
+    <g class="m-eye m-eye-l" transform="translate(44 86)">
+      <ellipse cx="0" cy="3" rx="12" ry="12.5" fill="#0b1b3a" opacity=".13"/>
+      <g clip-path="url(#f-ec)">
+        <ellipse rx="11.5" ry="12.5" fill="#fff"/>
+        <g class="m-look"><g class="m-scan">
+          <circle class="m-pupil" r="6.6" fill="#0b0b10"/>
+          <circle cx="-2.3" cy="-2.5" r="1.8" fill="#fff"/>
+        </g></g>
+        <rect class="m-lid" x="-15" y="-41" width="30" height="28" fill="#e3f0ff"/>
+        <rect class="m-cheek" x="-15" y="13" width="30" height="22" rx="11" fill="#e3f0ff"/>
+      </g>
+      <ellipse rx="11.5" ry="12.5" fill="none" stroke="#0b1b3a" stroke-opacity=".08"/>
+    </g>
+    <g class="m-eye m-eye-r" transform="translate(78 86)">
+      <ellipse cx="0" cy="3" rx="12" ry="12.5" fill="#0b1b3a" opacity=".13"/>
+      <g clip-path="url(#f-ec)">
+        <ellipse rx="11.5" ry="12.5" fill="#fff"/>
+        <g class="m-look"><g class="m-scan">
+          <circle class="m-pupil" r="6.6" fill="#0b0b10"/>
+          <circle cx="-2.3" cy="-2.5" r="1.8" fill="#fff"/>
+        </g></g>
+        <rect class="m-lid" x="-15" y="-41" width="30" height="28" fill="#e3f0ff"/>
+        <rect class="m-cheek" x="-15" y="13" width="30" height="22" rx="11" fill="#e3f0ff"/>
+      </g>
+      <ellipse rx="11.5" ry="12.5" fill="none" stroke="#0b1b3a" stroke-opacity=".08"/>
+    </g>
+    </g>
+  </g></svg>

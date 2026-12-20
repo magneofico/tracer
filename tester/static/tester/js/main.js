@@ -8,6 +8,7 @@ import { load, persist, pushHistory, blankRequest } from './store.js'
 import { execute, fetchText, parseDocument } from './transport.js'
 import { convert, toPostman } from './importers.js'
 import { createPalette } from './palette.js'
+import { mascot, moodFor, setFavicon } from './mascot.js'
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -19,6 +20,16 @@ let current = null // last normalized response
 let lastResults = [] // test results for `current`
 let controller = null
 let viewMode = 'pretty'
+let brandMascot = null
+
+/** CSS zoom on <html> (90% on desktop); divide screen positions by it before using them as CSS lengths. */
+const pageZoom = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1
+
+/** The brand cloud and the favicon follow the last response. */
+function setMood(mood) {
+  brandMascot?.set(mood)
+  setFavicon(mood)
+}
 
 const save = debounce(() => {
   data.draft = req
@@ -713,6 +724,9 @@ function showError(err) {
     changed()
     send()
   }
+  const mood = ['blocked', 'cors', 'request', 'url', 'rate', 'var'].includes(err.kind) ? 'warn' : 'error'
+  errorMascot.set(mood)
+  setMood(mood)
   showRes('error')
   updateCounts()
   renderTests([])
@@ -730,6 +744,7 @@ function isImage(res) { return /^image\//i.test(res.contentType) && res.bodyEnco
 function renderResponse() {
   const res = current
   showRes('body')
+  setMood(moodFor(res.status))
   const pill = $('#r-status')
   pill.textContent = `${res.status} ${res.reason || ''}`.trim()
   pill.className = `status-pill s${String(res.status)[0]}`
@@ -821,11 +836,15 @@ function onPick({ path, value, target }) {
   const last = /(?:\.|\[')([A-Za-z_$][\w$-]*)'?\]?$/.exec(path)
   $('#pick-var').value = last ? last[1].replace(/-/g, '_') : ''
   pickMenu.hidden = false
-  const r = target.getBoundingClientRect()
+  const z = pageZoom()
+  const b = target.getBoundingClientRect()
+  const r = { left: b.left / z, top: b.top / z, bottom: b.bottom / z }
+  const vw = innerWidth / z
+  const vh = innerHeight / z
   const w = pickMenu.offsetWidth
   const ht = pickMenu.offsetHeight
-  pickMenu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`
-  pickMenu.style.top = `${r.bottom + ht + 8 > innerHeight ? Math.max(8, r.top - ht - 4) : r.bottom + 4}px`
+  pickMenu.style.left = `${Math.max(8, Math.min(r.left, vw - w - 8))}px`
+  pickMenu.style.top = `${r.bottom + ht + 8 > vh ? Math.max(8, r.top - ht - 4) : r.bottom + 4}px`
 }
 function closePick() { pickMenu.hidden = true; picked = null }
 document.addEventListener('mousedown', (e) => { if (!pickMenu.hidden && !pickMenu.contains(e.target)) closePick() })
@@ -1027,6 +1046,7 @@ function openRequest(r) {
   current = null
   lastResults = []
   lastCaptured = {}
+  setMood('idle')
   jpInput.value = ''
   renderRequest()
   showRes('empty')
@@ -1286,6 +1306,7 @@ async function startRun() {
   const secs = formatMs(performance.now() - t0)
   summary.className = `run-summary ${failed ? 'bad' : 'ok'}`
   summary.replaceChildren(
+    mascot({ size: 22, mood: failed ? 'error' : 'ok', label: failed ? 'Some requests failed' : 'All passed' }).el,
     h('b', { text: failed ? `${failed} failed` : 'All passed' }),
     ` · ${passed}/${ran} requests passed${checks ? ` · ${checksOk}/${checks} checks` : ''} · ${secs}${ran < targets.length ? ` · ${targets.length - ran} not run` : ''}`)
   running = null
@@ -1481,10 +1502,49 @@ if (location.hash.startsWith('#r=')) {
   history.replaceState(null, '', location.pathname)
 }
 
+/* ================= mascots ================= */
+brandMascot = mascot({ size: 22, label: 'Tracer', onClick: (e) => e.preventDefault() })
+$('#brand-mascot').append(brandMascot.el)
+const loadingMascot = mascot({ size: 92, mood: 'loading', className: 'mascot-lg', label: 'Waiting for the response' })
+$('#m-loading').append(loadingMascot.el)
+const errorMascot = mascot({ size: 92, mood: 'error', className: 'mascot-lg', label: 'The request failed' })
+$('#m-error').append(errorMascot.el)
+
+// the empty state: click the cloud, or hover the legend, to see what each kind of weather means
+const MOOD_INFO = {
+  idle: ['idle', 'waiting for a request'],
+  ok: ['2xx', 'sunny, it worked'],
+  warn: ['4xx', 'sunset, check the request'],
+  error: ['5xx', 'night, the server is down or asleep'],
+}
+const MOOD_ORDER = Object.keys(MOOD_INFO)
+let emptyMood = 'idle'
+const emptyMascot = mascot({
+  size: 116, className: 'mascot-lg', label: 'Tracer cloud. Click to change the weather.',
+  onClick: () => showMood(MOOD_ORDER[(MOOD_ORDER.indexOf(emptyMood) + 1) % MOOD_ORDER.length]),
+})
+emptyMascot.el.setAttribute('tabindex', '0')
+emptyMascot.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); emptyMascot.el.dispatchEvent(new MouseEvent('click')) } })
+$('#m-empty').append(emptyMascot.el)
+function showMood(mood, sticky = true) {
+  if (sticky) emptyMood = mood
+  emptyMascot.set(mood)
+  const [code, text] = MOOD_INFO[mood]
+  $('#mood-caption').replaceChildren(h('code', { text: code }), text)
+  $$('#moods .mood').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mood === emptyMood)))
+}
+$('#moods').replaceChildren(...MOOD_ORDER.map((mood) => h('button', {
+  type: 'button', class: 'mood', 'data-mood': mood, title: MOOD_INFO[mood][1], 'aria-pressed': String(mood === emptyMood),
+  onmouseenter: () => showMood(mood, false), onfocus: () => showMood(mood, false),
+  onmouseleave: () => showMood(emptyMood, false), onblur: () => showMood(emptyMood, false),
+  onclick: () => showMood(mood),
+}, mascot({ size: 30, mood, label: MOOD_INFO[mood][1] }).el, h('span', { text: MOOD_INFO[mood][0] }))))
+
 /* ================= boot ================= */
 renderEnvSelect()
 renderRequest()
 renderSidebar()
 renderQuick()
 showRes('empty')
+setFavicon('idle')
 save()

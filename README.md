@@ -29,6 +29,8 @@ Download                        ▏    3 ms
   YAML, by URL, file or paste) into folders, with an environment for the base URL and
   auth. **Export** saved requests as a Postman v2.1 collection.
 - **GraphQL bodies** with separate query and variables editors.
+- **A cloud that reacts**: its eyes follow your cursor, and its weather shows how the
+  last response went (sunny 2xx, sunset 4xx, night 5xx), in the app and the tab icon.
 - **Command palette** (⌘K / Ctrl K) for every action and saved request, **bulk edit**
   for params and headers as plain text, and a **dark mode**.
 - **Paste a cURL command** into the URL bar and it becomes a request: method,
