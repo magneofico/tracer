@@ -5,13 +5,17 @@ name: Keep warm
 # hourly run of the example collection checks that the live API really works.
 # A failure here means the site is down: GitHub emails the repo owner.
 #
-# Note: GitHub pauses scheduled workflows in a repo with no activity for 60 days.
-# Any push, or "Enable workflow" on the Actions tab, turns it back on.
+# GitHub pauses scheduled workflows in a repo with no activity for 60 days. The
+# keepalive job re-enables this workflow every week through the API, which
+# resets that timer, until KEEP_ALIVE_UNTIL (365 days from 2026-12-20). After
+# that date, GitHub pauses it about 60 days later unless the repo has activity.
+# Move the date to keep it going longer.
 
 on:
   schedule:
     - cron: "*/5 * * * *"   # ping
     - cron: "17 * * * *"    # hourly API check
+    - cron: "41 3 * * 1"    # weekly keepalive (Mondays)
   workflow_dispatch:
     inputs:
       full:
@@ -25,8 +29,30 @@ concurrency:
 
 env:
   SITE: https://tracer-http.vercel.app
+  KEEP_ALIVE_UNTIL: "2027-12-20"
 
 jobs:
+  keepalive:
+    if: github.event.schedule == '41 3 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Reset GitHub's 60-day inactivity timer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          today=$(date -u +%F)
+          if [[ "$today" > "$KEEP_ALIVE_UNTIL" ]]; then
+            echo "Past $KEEP_ALIVE_UNTIL: no longer refreshing. GitHub will pause this workflow after 60 idle days."
+            echo "Keepalive ended on $KEEP_ALIVE_UNTIL. Move KEEP_ALIVE_UNTIL to keep the site warm longer." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keep-warm.yml/enable"
+          left=$(( ( $(date -u -d "$KEEP_ALIVE_UNTIL" +%s) - $(date -u +%s) ) / 86400 ))
+          echo "Re-enabled keep-warm.yml. Keepalive runs until $KEEP_ALIVE_UNTIL ($left days left)." | tee -a "$GITHUB_STEP_SUMMARY"
+
   ping:
     runs-on: ubuntu-latest
     timeout-minutes: 3
