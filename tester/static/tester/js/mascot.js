@@ -10,11 +10,11 @@
 const NS = 'http://www.w3.org/2000/svg'
 
 export const MOODS = {
-  idle: { bg: ['#47a9ff', '#a9d2ff'], cloud: ['#ffffff', '#d4e9ff'], lid: '#e3f0ff' },
-  loading: { bg: ['#47a9ff', '#a9d2ff'], cloud: ['#ffffff', '#d4e9ff'], lid: '#e3f0ff' },
-  ok: { bg: ['#ffe46b', '#b9efc9'], cloud: ['#ffffff', '#fff3c4'], lid: '#fff8dc' },
-  warn: { bg: ['#ffb27a', '#ff92b8'], cloud: ['#ffffff', '#ffe1d3'], lid: '#ffece4' },
-  error: { bg: ['#1d3f91', '#0b1631'], cloud: ['#eef2ff', '#8a9bd0'], lid: '#c9d3f2' },
+  idle: { bg: ['#47a9ff', '#a9d2ff'], cloud: ['#ffffff', '#d4e9ff'], lid: '#e3f0ff', shadow: '#1b5fc4', glow: 'rgba(71, 160, 255, .5)' },
+  loading: { bg: ['#47a9ff', '#a9d2ff'], cloud: ['#ffffff', '#d4e9ff'], lid: '#e3f0ff', shadow: '#1b5fc4', glow: 'rgba(71, 160, 255, .5)' },
+  ok: { bg: ['#ffe46b', '#b9efc9'], cloud: ['#ffffff', '#fff3c4'], lid: '#fff8dc', shadow: '#b7791f', glow: 'rgba(250, 204, 60, .55)' },
+  warn: { bg: ['#ffb27a', '#ff92b8'], cloud: ['#ffffff', '#ffe1d3'], lid: '#ffece4', shadow: '#c2416b', glow: 'rgba(255, 130, 150, .5)' },
+  error: { bg: ['#1d3f91', '#0b1631'], cloud: ['#eef2ff', '#8a9bd0'], lid: '#c9d3f2', shadow: '#020617', glow: 'rgba(60, 90, 200, .5)' },
 }
 
 const EYES = [44, 78] // x of each eye, in the 120 x 120 viewBox
@@ -55,6 +55,7 @@ function markup(id, mood) {
     <clipPath id="${id}-ec"><ellipse rx="11.5" ry="12.5"/></clipPath>
     <mask id="${id}-moon"><rect width="120" height="120" fill="#fff"/><circle cx="50" cy="27" r="15" fill="#000"/></mask>
     <filter id="${id}-soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="${id}-cs" x="-30%" y="-40%" width="160%" height="180%"><feGaussianBlur stdDeviation="6.5"/></filter>
     <filter id="${id}-shine" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="2.6"/></filter>
   </defs>
   <g clip-path="url(#${id}-tile)">
@@ -72,6 +73,12 @@ function markup(id, mood) {
       <circle class="m-star" cx="70" cy="12" r="1" fill="#fff"/>
     </g>
     <g class="m-body">
+      <g class="m-cshadow" fill="${m.shadow}" opacity=".6" filter="url(#${id}-cs)" transform="translate(0 9)">
+        <circle cx="28" cy="82" r="24"/>
+        <circle cx="61" cy="66" r="31"/>
+        <circle cx="97" cy="81" r="23"/>
+        <rect x="-10" y="82" width="140" height="50"/>
+      </g>
       <g class="m-cloud" fill="url(#${id}-cl)" opacity=".95">
         <circle cx="28" cy="82" r="24"/>
         <circle cx="61" cy="66" r="31"/>
@@ -185,6 +192,8 @@ export function mascot({ size = 96, mood = 'idle', label = 'Tracer', className =
     el.style.setProperty('--cl1', c.cloud[0])
     el.style.setProperty('--cl2', c.cloud[1])
     el.style.setProperty('--lidc', c.lid)
+    el.style.setProperty('--csh', c.shadow)
+    el.style.setProperty('--glow', c.glow)
     schedule()
     return m
   }

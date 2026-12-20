@@ -13,6 +13,7 @@
     <clipPath id="f-ec"><ellipse rx="11.5" ry="12.5"/></clipPath>
     <mask id="f-moon"><rect width="120" height="120" fill="#fff"/><circle cx="50" cy="27" r="15" fill="#000"/></mask>
     <filter id="f-soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="f-cs" x="-30%" y="-40%" width="160%" height="180%"><feGaussianBlur stdDeviation="6.5"/></filter>
     <filter id="f-shine" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="2.6"/></filter>
   </defs>
   <g clip-path="url(#f-tile)">
@@ -30,6 +31,12 @@
       <circle class="m-star" cx="70" cy="12" r="1" fill="#fff"/>
     </g>
     <g class="m-body">
+      <g class="m-cshadow" fill="#1b5fc4" opacity=".6" filter="url(#f-cs)" transform="translate(0 9)">
+        <circle cx="28" cy="82" r="24"/>
+        <circle cx="61" cy="66" r="31"/>
+        <circle cx="97" cy="81" r="23"/>
+        <rect x="-10" y="82" width="140" height="50"/>
+      </g>
       <g class="m-cloud" fill="url(#f-cl)" opacity=".95">
         <circle cx="28" cy="82" r="24"/>
         <circle cx="61" cy="66" r="31"/>
