@@ -80,7 +80,8 @@ def _resolve(host: str, port: int, block_private: bool):
     """Return every address for the host, after checking that all of them are public."""
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror:
+    except (OSError, UnicodeError):
+        # gaierror on most systems; some sandboxes (AWS Lambda, so Vercel) raise a plain OSError
         raise TracerError("dns", f"Could not resolve {host}. Check the address.") from None
     if not infos:
         raise TracerError("dns", f"Could not resolve {host}.")

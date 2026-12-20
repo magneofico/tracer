@@ -3,6 +3,8 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from unittest import mock
+
 from django.test import SimpleTestCase
 
 from tester.engine import TracerError, send
@@ -147,3 +149,13 @@ class SafetyTests(SimpleTestCase):
     def test_unknown_method(self):
         with self.assertRaises(TracerError):
             send("TRACE", "http://example.com/")
+
+
+class ResolveErrorTests(SimpleTestCase):
+    def test_lookup_failures_become_dns_errors(self):
+        # Lambda-style resolvers raise a plain OSError rather than gaierror
+        for exc in (OSError(16, "Device or resource busy"), UnicodeError("label too long")):
+            with mock.patch("tester.engine.socket.getaddrinfo", side_effect=exc):
+                with self.assertRaises(TracerError) as ctx:
+                    send("GET", "https://nope.invalid/", block_private=True, timeout=2)
+                self.assertEqual(ctx.exception.kind, "dns")
