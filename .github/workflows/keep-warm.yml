@@ -1,0 +1,79 @@
+name: Keep warm
+
+# Vercel shuts the Python function down after a few idle minutes, and the next
+# visitor waits for a cold start. A ping every 5 minutes keeps it awake, and an
+# hourly run of the example collection checks that the live API really works.
+# A failure here means the site is down: GitHub emails the repo owner.
+#
+# Note: GitHub pauses scheduled workflows in a repo with no activity for 60 days.
+# Any push, or "Enable workflow" on the Actions tab, turns it back on.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # ping
+    - cron: "17 * * * *"    # hourly API check
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Also run the API check
+        type: boolean
+        default: true
+
+concurrency:
+  group: keep-warm
+  cancel-in-progress: false
+
+env:
+  SITE: https://tracer-http.vercel.app
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping the site
+        run: |
+          set -u
+          failed=0
+          {
+            echo "### Keep warm · $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo
+            echo "| Path | Status | Time |"
+            echo "| --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # one page, one API route, one static file: all served by the same function
+          for path in / /demo/users/ /static/tester/img/icon.svg; do
+            out=$(curl -sS -o /dev/null -w '%{http_code} %{time_total}' \
+                  --retry 3 --retry-all-errors --retry-delay 5 --max-time 25 \
+                  -A "tracer-keep-warm" "$SITE$path") || out="000 0"
+            code=${out% *}; secs=${out#* }
+            note=""
+            awk "BEGIN{exit !($secs > 1.5)}" && note=" (cold start)"
+            echo "$path → $code in ${secs}s$note"
+            echo "| \`$path\` | $code | ${secs}s$note |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$code" != "200" ]; then
+              echo "::error title=Site check failed::$SITE$path returned $code"
+              failed=1
+            fi
+          done
+          exit $failed
+
+  api-check:
+    needs: ping
+    if: github.event.schedule == '17 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install .
+      - name: Run the example collection against the live site
+        run: tracer run examples/api-tests -e demo --junit reports/live.xml
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: live-api-report
+          path: reports/
