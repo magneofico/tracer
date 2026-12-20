@@ -1,0 +1,161 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tracer · Architecture</title>
+  <meta name="description" content="How Tracer is built: the browser app, the Django server and request engine, and the tracer CLI for CI. Every part, what it uses, and what it does in plain words.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/svg+xml" href="{% static 'tester/img/icon.svg' %}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'tester/css/mascot.css' %}">
+  <link rel="stylesheet" href="{% static 'tester/css/arch.css' %}">
+  <script>
+    try {
+      var t = localStorage.getItem('tracer:theme')
+      document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light'
+    } catch (e) {}
+  </script>
+</head>
+<body>
+<div class="shell">
+
+  <!-- slim rail -->
+  <nav class="rail" aria-label="Docs">
+    <a class="rail-logo" href="/" aria-label="Open Tracer" id="rail-logo"></a>
+    <span class="rail-rule"></span>
+    <p class="rail-label">Docs</p>
+    <a class="rail-btn" href="#architecture" data-view="architecture" aria-label="Architecture" title="Architecture">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><path d="M6.5 10v4a3 3 0 0 0 3 3H14"/></svg>
+    </a>
+    <a class="rail-btn" href="#stack" data-view="stack" aria-label="Stack" title="Stack">
+      <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+    </a>
+    <a class="rail-btn" href="#glossary" data-view="glossary" aria-label="Glossary" title="Glossary">
+      <svg viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6.5A2.5 2.5 0 0 0 4 21.5v-2ZM8 7h8M8 11h6"/></svg>
+    </a>
+    <p class="rail-label">Others</p>
+    <a class="rail-btn" href="/" aria-label="Open Tracer" title="Open Tracer">
+      <svg viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></svg>
+    </a>
+    <a class="rail-btn" href="https://github.com/magneofico/tracer" target="_blank" rel="noopener" aria-label="Source on GitHub" title="Source on GitHub">
+      <svg viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+    </a>
+    <button class="rail-btn rail-theme" id="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+      <svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    </button>
+  </nav>
+
+  <main class="main">
+    <header class="top">
+      <a class="brand" href="/" id="brand"><span class="brand-word">tracer</span><span class="brand-tag">docs</span></a>
+      <div class="seg" role="tablist" aria-label="Sections">
+        <a role="tab" href="#architecture" data-view="architecture">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><path d="M6.5 10v4a3 3 0 0 0 3 3H14"/></svg>Architecture</a>
+        <a role="tab" href="#stack" data-view="stack">
+          <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>Stack</a>
+        <a role="tab" href="#glossary" data-view="glossary">
+          <svg viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6.5A2.5 2.5 0 0 0 4 21.5v-2ZM8 7h8M8 11h6"/></svg>Glossary</a>
+      </div>
+      <div class="top-right">
+        <a class="btn ghost" href="https://github.com/magneofico/tracer" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>Source</span></a>
+        <a class="btn ghost" href="/"><svg viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></svg><span>Open Tracer</span></a>
+      </div>
+    </header>
+
+    <!-- ============ architecture ============ -->
+    <section class="view" id="view-architecture" data-view="architecture">
+      <div class="intro">
+        <div>
+          <p class="eyebrow">Architecture</p>
+          <h1>How Tracer works</h1>
+          <p class="lede">One request engine, used in three places: the <b>browser app</b> you click around in,
+            the <b>Django server</b> that sends requests for it, and the <b>tracer CLI</b> that runs saved collections in CI.
+            Click any box for a plain-words explanation, or watch a request travel through it.</p>
+        </div>
+        <div class="trace-btns">
+          <button class="btn primary" type="button" data-trace="web">
+            <svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5-12-7.5Z"/></svg>Trace a browser request</button>
+          <button class="btn" type="button" data-trace="cli">
+            <svg viewBox="0 0 24 24"><path d="m4 17 6-5-6-5M12 19h8"/></svg>Trace a CI run</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <div class="canvas" id="canvas">
+          <svg class="wires" id="wires" aria-hidden="true"></svg>
+          <div class="flow" id="flow"></div>
+        </div>
+      </div>
+
+      <div class="legend">
+        <span><i class="lg-line"></i>Same part, in order</span>
+        <span class="legend-dash"><i class="lg-dash"></i>Calls across parts</span>
+        <span><i class="lg-dot"></i>Live at tracer-http.vercel.app</span>
+        <span class="legend-hint">Tip: hover a box to light up its connections.</span>
+      </div>
+    </section>
+
+    <!-- ============ stack ============ -->
+    <section class="view" id="view-stack" data-view="stack" hidden>
+      <div class="intro">
+        <div>
+          <p class="eyebrow">Stack</p>
+          <h1>What is used, and why</h1>
+          <p class="lede">Everything Tracer depends on, by layer. It's a short list on purpose: no front-end framework,
+            no build step and no database, so it's fast to load and cheap to host.</p>
+        </div>
+      </div>
+      <div class="stack" id="stack"></div>
+    </section>
+
+    <!-- ============ glossary ============ -->
+    <section class="view" id="view-glossary" data-view="glossary" hidden>
+      <div class="intro">
+        <div>
+          <p class="eyebrow">Glossary</p>
+          <h1>The words, in plain English</h1>
+          <p class="lede">The terms used on these pages and in Tracer itself, each explained in a sentence or two.</p>
+        </div>
+      </div>
+      <div class="gloss" id="gloss"></div>
+    </section>
+  </main>
+</div>
+
+<!-- trace caption -->
+<div class="caption" id="caption" hidden>
+  <span class="caption-step" id="caption-step"></span>
+  <p id="caption-text"></p>
+  <button type="button" class="caption-x" id="caption-x" aria-label="Stop the trace">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div>
+
+<!-- detail drawer -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="d-title" tabindex="-1">
+  <div class="d-head">
+    <span class="d-icon" id="d-icon"></span>
+    <div>
+      <p class="d-where" id="d-where"></p>
+      <h2 id="d-title"></h2>
+    </div>
+    <button type="button" class="d-x" id="d-x" aria-label="Close">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="d-body">
+    <p class="d-label">In plain words</p>
+    <p class="d-plain" id="d-plain"></p>
+    <p class="d-label">What it uses</p>
+    <ul class="d-used" id="d-used"></ul>
+    <p class="d-label">Where it lives</p>
+    <ul class="d-files" id="d-files"></ul>
+  </div>
+</aside>
+
+<script type="module" src="{% static 'tester/js/arch.js' %}"></script>
+</body>
+</html>

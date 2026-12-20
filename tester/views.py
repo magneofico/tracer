@@ -26,6 +26,10 @@ class AppView(TemplateView):
     template_name = "tester/index.html"
 
 
+class ArchitectureView(TemplateView):
+    template_name = "tester/architecture.html"
+
+
 def client_ip(request):
     forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
     return forwarded.split(",")[0].strip() or request.META.get("REMOTE_ADDR", "")

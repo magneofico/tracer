@@ -106,6 +106,14 @@ class AppPageTests(SimpleTestCase):
 
 
 
+class ArchitecturePageTests(SimpleTestCase):
+    def test_architecture_renders(self):
+        r = self.client.get("/architecture/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "How Tracer works")
+        self.assertContains(r, "tester/js/arch.js")
+
+
 class ParseViewTests(SimpleTestCase):
     def setUp(self):
         self.client = APIClient()

@@ -674,40 +674,6 @@ kbd {
 .cmdk kbd { background: var(--bg); }
 .side-tabs button[role=tab], .folder-toggle { font-family: var(--mono); }
 
-/* ---------- mascot ---------- */
-.mascot { display: block; flex: none; overflow: visible; stroke: none; stroke-width: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.mascot .m-bg1 { stop-color: var(--bg1); transition: stop-color .6s; }
-.mascot .m-bg2 { stop-color: var(--bg2); transition: stop-color .6s; }
-.mascot .m-cl1 { stop-color: var(--cl1); transition: stop-color .6s; }
-.mascot .m-cl2 { stop-color: var(--cl2); transition: stop-color .6s; }
-.mascot .m-lid, .mascot .m-cheek { fill: var(--lidc); transform-box: fill-box; transform-origin: 50% 50%; transition: transform .16s ease, fill .6s; }
-.mascot .m-look { transition: transform .14s ease-out; }
-.mascot .m-sun, .mascot .m-moon { opacity: 0; transform-box: fill-box; transform-origin: center; transition: opacity .6s, transform .8s cubic-bezier(.22, 1, .36, 1); }
-.mascot .m-moon { transform: translateY(10px); }
-.mascot .m-sun { transform: translateY(12px); }
-.mascot[data-mood=ok] .m-sun { opacity: 1; transform: none; }
-.mascot[data-mood=warn] .m-sun { opacity: 1; transform: translate(6px, 22px) scale(.9); }
-.mascot[data-mood=error] .m-moon { opacity: 1; transform: none; }
-.mascot[data-mood=ok] .m-cheek { transform: translateY(-6px); }
-.mascot[data-mood=warn] .m-eye-l .m-lid { transform: translateY(9px) rotate(-16deg); }
-.mascot[data-mood=warn] .m-eye-r .m-lid { transform: translateY(3px) rotate(8deg); }
-.mascot[data-mood=error] .m-lid { transform: translateY(12px); }
-.mascot.blink .m-lid { transform: translateY(28px) !important; transition-duration: .07s; }
-.mascot[data-mood=loading] .m-scan { animation: m-scan .85s ease-in-out infinite alternate; }
-.mascot .m-body { transform-box: fill-box; transform-origin: 50% 100%; }
-.mascot[data-mood=loading] .m-body { animation: m-bob .8s ease-in-out infinite; }
-.mascot.boop .m-body { animation: m-boop .5s cubic-bezier(.3, 1.5, .5, 1); }
-.mascot .m-star { animation: m-twinkle 2.6s ease-in-out infinite; }
-.mascot .m-star:nth-of-type(2) { animation-delay: .9s; } .mascot .m-star:nth-of-type(3) { animation-delay: 1.7s; }
-@keyframes m-scan { from { transform: translateX(-4.5px); } to { transform: translateX(4.5px); } }
-@keyframes m-bob { 50% { transform: translateY(-3px); } }
-@keyframes m-boop { 30% { transform: scale(1.07, .9); } 65% { transform: scale(.96, 1.05); } }
-@keyframes m-twinkle { 50% { opacity: .25; } }
-/* a soft shadow behind the cloud (inside the tile) and a small glow around the icon */
-.mascot .m-cshadow { fill: var(--csh); transition: fill .6s; }
-.mascot { --glow-soft: color-mix(in srgb, var(--glow) 60%, transparent); filter: drop-shadow(0 0 2px var(--glow-soft)); transition: filter .6s; }
-.mascot-lg { filter: drop-shadow(0 0 7px var(--glow-soft)) drop-shadow(0 6px 12px var(--glow-soft)); }
-.mascot:focus-visible { outline: 1.5px solid var(--fg); outline-offset: 3px; }
 
 .stage { display: grid; place-items: center; }
 .mood-caption { margin-top: 12px !important; font: 11.5px var(--mono) !important; color: var(--muted) !important; }

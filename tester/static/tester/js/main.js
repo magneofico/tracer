@@ -1529,6 +1529,7 @@ const palette = createPalette(() => [
   { group: 'Actions', label: 'Export as Tracer folder (for git and the CLI)', icon: '⇡', run: exportTracer },
   { group: 'Actions', label: 'Export saved requests as Postman', icon: '⇡', run: exportPostman },
   { group: 'Actions', label: 'Generate code…', icon: '</>', run: () => $('#open-code').click() },
+  { group: 'Actions', label: 'How Tracer works (architecture docs)', icon: '◇', run: () => { location.href = '/architecture/' } },
   { group: 'Actions', label: 'Copy share link', icon: '⧉', run: () => $('#share').click() },
   { group: 'Actions', label: 'Manage environments…', icon: '{}', run: () => $('#manage-env').click() },
   { group: 'Actions', label: req.settings.mode === 'browser' ? 'Send through the Tracer server' : 'Send from my browser', icon: '⇄', run: () => modeToggle.click() },
