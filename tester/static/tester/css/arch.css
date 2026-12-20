@@ -120,6 +120,8 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 
 /* ---------------------------------------------------------------- intro */
 .view { padding: 30px 28px 40px; }
+/* on wide screens, 12.5% of the width on each side (25% in all) so the content doesn't spread too far */
+@media (min-width: 1280px) { .view { padding-inline: max(28px, 12.5%); } }
 .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; margin-bottom: 22px; }
 .eyebrow { margin: 0 0 6px; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
 h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.025em; }
