@@ -637,6 +637,12 @@ kbd {
 .run-status:empty { display: none; }
 .run-time { text-align: right; font: 11.5px var(--mono); color: var(--muted); }
 
+.run-cli { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); background: var(--sub); font-size: 12px; }
+.run-cli-label { flex: none; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+.run-cli code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--fg); }
+.run-cli code::before { content: '$ '; color: var(--faint); }
+.run-cli .link { flex: none; font-size: 11.5px; }
+
 /* ---------- import ---------- */
 .import-row { display: flex; gap: 6px; }
 .import-row input { flex: 1; min-width: 0; height: 28px; padding: 0 10px; border: 1px solid var(--line-2); background: var(--bg); outline: none; font: 12px var(--mono); }

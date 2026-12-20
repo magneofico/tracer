@@ -159,3 +159,66 @@ class DemoLoginTests(SimpleTestCase):
         self.assertEqual(ok.data["access_token"], "demo-token")
         bad = client.post("/demo/login/", {"username": "neo", "password": "x"}, format="json")
         self.assertEqual(bad.status_code, 401)
+
+
+class CollectionEndpointTests(SimpleTestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_import_folder_files(self):
+        files = {
+            "api/tracer.yaml": "name: Shop\nfolders: [users, auth]\n",
+            "api/environments/local.yaml": "baseUrl: http://localhost:8000\n",
+            "api/auth/login.yaml": "method: POST\nurl: '{{baseUrl}}/login'\ncapture: {token: $.token}\n",
+            "api/users/list.yaml": "url: '{{baseUrl}}/users'\ntests: ['status == 200']\n",
+        }
+        r = self.client.post("/api/collection/import/", {"files": files}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["name"], "Shop")
+        self.assertEqual([x["folder"] for x in r.data["requests"]], ["users", "auth"])  # tracer.yaml order
+        self.assertEqual(r.data["requests"][0]["file"], "users/list.yaml")
+        self.assertEqual(r.data["environments"], [{"name": "local", "vars": [{"k": "baseUrl", "v": "http://localhost:8000", "on": True}]}])
+
+    def test_export_then_import_zip(self):
+        import base64
+
+        saved = [{"name": "Ping", "folder": "health", "method": "GET", "url": "{{baseUrl}}/ping",
+                  "headers": [], "params": [], "body": {"type": "none"}, "auth": {"type": "none"},
+                  "tests": [{"subject": "status", "prop": "", "op": "eq", "value": "200"}], "captures": [],
+                  "settings": {"mode": "server", "follow": True}}]
+        r = self.client.post("/api/collection/export/", {"name": "My API", "requests": saved,
+                                                        "environments": {"prod": {"baseUrl": "https://x", "token": "secret"}}},
+                             format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "application/zip")
+        self.assertIn('filename="my-api.zip"', r["Content-Disposition"])
+        back = self.client.post("/api/collection/import/", {"zip": base64.b64encode(r.content).decode()}, format="json")
+        self.assertEqual(back.status_code, 200, back.data)
+        self.assertEqual(back.data["requests"][0]["name"], "Ping")
+        self.assertEqual(back.data["requests"][0]["tests"], saved[0]["tests"])
+        env = back.data["environments"][0]
+        self.assertEqual({v["k"]: v["v"] for v in env["vars"]}, {"baseUrl": "https://x", "token": ""})  # secret redacted
+
+    def test_oversized_zip_is_refused(self):
+        import base64
+        import io
+        import zipfile
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("big.yaml", "url: /x\n# " + "a" * (6 * 1024 * 1024))  # compresses to a few KB
+        r = self.client.post("/api/collection/import/", {"zip": base64.b64encode(buf.getvalue()).decode()}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("5 MB", r.data["detail"])
+
+    def test_bad_input(self):
+        post = lambda body: self.client.post("/api/collection/import/", body, format="json")  # noqa: E731
+        self.assertEqual(post({}).status_code, 400)
+        self.assertEqual(post({"zip": "not base64!"}).status_code, 400)
+        self.assertEqual(post({"zip": "aGVsbG8="}).status_code, 400)  # "hello" is not a zip
+        r = post({"files": {"a.yaml": "url: /x\ntests: ['status is 200']\n"}})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("a.yaml", r.data["detail"])
+        self.assertEqual(self.client.post("/api/collection/export/", {"requests": []}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/collection/export/", {"requests": [{"name": "x", "headers": [1]}]},
+                                          format="json").status_code, 400)

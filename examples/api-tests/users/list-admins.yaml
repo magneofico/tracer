@@ -1,0 +1,8 @@
+name: List admin users
+seq: 1
+method: GET
+url: "{{baseUrl}}/demo/users/?role=admin&limit=10"
+tests:
+  - status == 200
+  - $.count > 0
+  - time < 2000

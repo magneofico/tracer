@@ -19,3 +19,28 @@ jobs:
       - run: python manage.py test -v 2
       - name: Check the JavaScript modules parse
         run: for f in tester/static/tester/js/*.js; do node --check --input-type=module < "$f" || exit 1; done
+
+  cli:
+    # install the CLI the way users do, then run the example collection against a live dev server
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: pip install -r requirements.txt .
+      - name: Start Tracer's demo API
+        run: |
+          python manage.py runserver 8000 &
+          curl --silent --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null http://localhost:8000/
+      - run: tracer --version
+      - run: tracer run examples/api-tests -e local --junit reports/api.xml --json reports/api.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api-report-py${{ matrix.python-version }}
+          path: reports/

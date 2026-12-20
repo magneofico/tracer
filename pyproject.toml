@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tracerkit"
+description = "Tracer: run API collections (plain YAML in git) from the terminal and in CI"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["PyYAML>=6,<7"]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://tracer-http.vercel.app"
+Source = "https://github.com/magneofico/tracer"
+
+[project.scripts]
+tracer = "tracerkit.cli:main"
+
+[tool.setuptools]
+packages = ["tracerkit"]
+
+[tool.setuptools.dynamic]
+version = { attr = "tracerkit.__version__" }

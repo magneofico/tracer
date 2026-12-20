@@ -390,6 +390,12 @@
     </div>
     <div class="run-summary" id="run-summary" hidden></div>
     <div class="run-list" id="run-list"></div>
+    <div class="run-cli">
+      <span class="run-cli-label">Run it in CI</span>
+      <code id="run-cli-cmd"></code>
+      <button class="link" type="button" id="run-cli-copy">Copy</button>
+      <button class="link" type="button" id="run-cli-export">Export folder</button>
+    </div>
   </div>
 </dialog>
 
@@ -399,20 +405,22 @@
     <header class="modal-head">
       <div>
         <h3 id="import-title">Import</h3>
-        <p>A Postman collection (v2.1), an OpenAPI 3 or Swagger 2 spec (JSON or YAML), or a cURL command.</p>
+        <p>A Tracer folder (or its .zip), a Postman collection, an OpenAPI 3 or Swagger 2 spec (JSON or YAML), or a cURL command.</p>
       </div>
       <button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
     </header>
     <div class="import-row">
       <input id="import-url" spellcheck="false" placeholder="https://petstore3.swagger.io/api/v3/openapi.json" aria-label="Spec or collection URL">
       <button class="btn btn-line" id="import-fetch" type="button">Fetch</button>
-      <label class="btn btn-line file-btn">Choose file<input type="file" id="import-file" accept=".json,.yaml,.yml,.txt"></label>
+      <label class="btn btn-line file-btn">Choose file<input type="file" id="import-file" accept=".json,.yaml,.yml,.txt,.zip"></label>
+      <label class="btn btn-line file-btn" title="A folder with a tracer.yaml, like the ones `tracer init` makes">Open folder<input type="file" id="import-folder" webkitdirectory multiple></label>
     </div>
     <textarea class="import-text" id="import-text" spellcheck="false" placeholder="…or paste it here"></textarea>
     <p class="import-preview" id="import-preview"></p>
     <div class="modal-foot split-foot">
       <div class="foot-left">
-        <button class="btn btn-ghost" id="export-postman" type="button">Export saved as Postman</button>
+        <button class="btn btn-line" id="export-tracer" type="button" title="One YAML file per request, for git and the tracer CLI">Export as Tracer folder</button>
+        <button class="btn btn-ghost" id="export-postman" type="button">Export as Postman</button>
       </div>
       <button class="btn btn-dark" id="import-go" type="button" disabled>Import</button>
     </div>

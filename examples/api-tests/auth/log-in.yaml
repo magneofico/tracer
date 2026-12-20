@@ -1,0 +1,13 @@
+name: Log in
+seq: 1
+method: POST
+url: "{{baseUrl}}/demo/login/"
+body:
+  json:
+    username: neo
+    password: tracer
+tests:
+  - status == 200
+  - $.access_token exists
+capture:
+  token: $.access_token       # every request after this one can use {{token}}

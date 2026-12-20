@@ -1210,7 +1210,16 @@ function runRow(s) {
     h('span', { class: 'run-status' }),
     h('span', { class: 'run-time' }))
 }
+const COLLECTION_DIR = 'tracer-collection'
+function cliCommand() {
+  const q = (s) => (/^[\w./-]+$/.test(s) ? s : `"${s.replace(/"/g, '\\"')}"`)
+  const env = activeEnv()
+  const folder = $('#run-folder').value
+  return ['tracer run', COLLECTION_DIR, env ? `-e ${q(env.name)}` : '', folder ? `--folder ${q(folder)}` : '', $('#run-stop').checked ? '--bail' : '']
+    .filter(Boolean).join(' ')
+}
 function renderRunPreview() {
+  $('#run-cli-cmd').textContent = cliCommand()
   const targets = runTargets()
   $('#run-list').replaceChildren(...targets.map(runRow))
   if (!targets.length) $('#run-list').append(h('p', { class: 'empty-note', text: 'No saved requests here yet.' }))
@@ -1227,6 +1236,9 @@ function openRunner(folder = '') {
   runDialog.showModal()
 }
 $('#run-folder').addEventListener('change', () => { if (!running) renderRunPreview() })
+$('#run-stop').addEventListener('change', () => { $('#run-cli-cmd').textContent = cliCommand() })
+$('#run-cli-copy').addEventListener('click', () => copyText(cliCommand(), 'Command copied'))
+$('#run-cli-export').addEventListener('click', () => exportTracer())
 $('#run-close').addEventListener('click', () => runDialog.close())
 runDialog.addEventListener('close', () => running?.abort())
 runDialog.addEventListener('click', (e) => { if (e.target === runDialog) runDialog.close() })
@@ -1377,9 +1389,56 @@ $('#import-fetch').addEventListener('click', async () => {
   }
 })
 $('#import-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#import-fetch').click() } })
+async function importCollection(payload, label) {
+  const token = ++importToken
+  pendingImport = null
+  importGo.disabled = true
+  importPreview.className = 'import-preview'
+  importPreview.textContent = `Reading ${label}…`
+  try {
+    const res = await fetch('/api/collection/import/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    })
+    const out = await res.json().catch(() => ({}))
+    if (token !== importToken) return
+    if (!res.ok) throw new Error(out.detail || `The server answered ${res.status}.`)
+    const n = out.requests.length
+    const folders = new Set(out.requests.map((r) => r.folder).filter(Boolean)).size
+    const envs = out.environments.length
+    pendingImport = { kind: 'Tracer collection', name: out.name, requests: out.requests.map(({ file, ...r }) => r), envs: out.environments, env: null }
+    importPreview.textContent = `Tracer collection “${out.name}”: ${n} request${n === 1 ? '' : 's'}${folders ? ` in ${folders} folder${folders === 1 ? '' : 's'}` : ''}${envs ? `, plus ${envs} environment${envs === 1 ? '' : 's'}` : ''}.`
+    importPreview.classList.add('ok')
+    importGo.disabled = false
+  } catch (err) {
+    if (token !== importToken) return
+    importPreview.textContent = err.message
+    importPreview.classList.add('bad')
+  }
+}
+function bufferToBase64(buf) {
+  const bytes = new Uint8Array(buf)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(bin)
+}
+$('#import-folder').addEventListener('change', async (e) => {
+  const picked = [...e.target.files].filter((f) => /\.ya?ml$/i.test(f.name) && !/(^|\/)\./.test(f.webkitRelativePath))
+  e.target.value = ''
+  if (!picked.length) { importPreview.textContent = 'That folder has no .yaml files.'; importPreview.className = 'import-preview bad'; return }
+  const files = {}
+  for (const f of picked) files[f.webkitRelativePath || f.name] = await f.text()
+  importText.value = ''
+  importCollection({ files, name: (picked[0].webkitRelativePath || '').split('/')[0] }, `${picked.length} files`)
+})
 $('#import-file').addEventListener('change', async (e) => {
   const file = e.target.files[0]
   if (!file) return
+  if (/\.zip$/i.test(file.name)) {
+    e.target.value = ''
+    importText.value = ''
+    importCollection({ zip: bufferToBase64(await file.arrayBuffer()), name: file.name.replace(/\.zip$/i, '') }, file.name)
+    return
+  }
   importText.value = await file.text()
   analyzeImport(importText.value, '')
   e.target.value = ''
@@ -1391,15 +1450,16 @@ importGo.addEventListener('click', () => {
   if (out.curl) { importCurl(out.curl); return }
   const reqs = out.requests.map((r) => ({ ...normalize(r), id: uid(), savedId: null, example: false }))
   data.saved.unshift(...reqs)
-  if (out.env) {
-    const env = { id: uid(), name: out.env.name || 'Imported', vars: out.env.vars }
+  const envs = out.envs || (out.env ? [out.env] : [])
+  envs.forEach((e, i) => {
+    const env = { id: uid(), name: e.name || 'Imported', vars: e.vars }
     data.envs.list.push(env)
-    data.envs.activeId = env.id
-    renderEnvSelect()
-  }
+    if (i === 0) data.envs.activeId = env.id
+  })
+  if (envs.length) renderEnvSelect()
   showList('saved')
   openRequest({ ...clone(reqs[0]), id: uid(), savedId: reqs[0].id })
-  toast(`Imported ${reqs.length} request${reqs.length === 1 ? '' : 's'}${out.env ? ` · switched to the “${out.env.name}” environment` : ''}`)
+  toast(`Imported ${reqs.length} request${reqs.length === 1 ? '' : 's'}${envs.length ? ` · switched to the “${envs[0].name}” environment` : ''}`)
 })
 function openImport() {
   importText.value = ''
@@ -1426,6 +1486,30 @@ function exportPostman() {
 }
 $('#export-postman').addEventListener('click', exportPostman)
 
+async function exportTracer() {
+  if (!data.saved.length) { toast('Nothing saved to export'); return }
+  const environments = Object.fromEntries(data.envs.list.map((e) => [
+    e.name, Object.fromEntries(e.vars.filter((v) => v.on !== false && v.k.trim()).map((v) => [v.k.trim(), v.v])),
+  ]))
+  try {
+    const res = await fetch('/api/collection/export/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: COLLECTION_DIR, requests: data.saved, environments }),
+    })
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `The server answered ${res.status}.`)
+    const blob = await res.blob()
+    const a = h('a', { href: URL.createObjectURL(blob), download: `${COLLECTION_DIR}.zip` })
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    toast(`Exported ${data.saved.length} requests · secret-looking variables left empty`)
+  } catch (err) {
+    toast(err.message)
+  }
+}
+$('#export-tracer').addEventListener('click', exportTracer)
+
 /* ================= theme ================= */
 function toggleTheme() {
   const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
@@ -1442,6 +1526,7 @@ const palette = createPalette(() => [
   { group: 'Actions', label: 'New request', icon: '+', run: () => { openRequest(blankRequest()); el.url.focus() } },
   { group: 'Actions', label: 'Run collection…', icon: '▶', run: () => openRunner() },
   { group: 'Actions', label: 'Import Postman, OpenAPI or cURL…', icon: '⇣', run: openImport },
+  { group: 'Actions', label: 'Export as Tracer folder (for git and the CLI)', icon: '⇡', run: exportTracer },
   { group: 'Actions', label: 'Export saved requests as Postman', icon: '⇡', run: exportPostman },
   { group: 'Actions', label: 'Generate code…', icon: '</>', run: () => $('#open-code').click() },
   { group: 'Actions', label: 'Copy share link', icon: '⧉', run: () => $('#share').click() },

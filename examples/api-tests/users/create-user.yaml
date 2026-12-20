@@ -1,0 +1,16 @@
+name: Create a user
+seq: 2
+method: POST
+url: "{{baseUrl}}/demo/users/"
+headers:
+  X-Request-ID: "{{$uuid}}"
+body:
+  json:
+    name: Neo Senyahan
+    email: neo@example.com
+    role: editor
+tests:
+  - status == 201
+  - $.role == editor
+capture:
+  userId: $.id

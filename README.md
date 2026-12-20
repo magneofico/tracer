@@ -51,6 +51,127 @@ Download                        ▏    3 ms
 - **A built-in demo API** at `/demo/` (users CRUD, echo, status codes, delays, a
   bearer-protected route), so there is always something to try.
 
+## Tracer in the terminal and in CI
+
+The same engine ships as a command-line tool, so the requests you build in the
+browser can run in a terminal or a GitHub Actions job.
+
+```bash
+pip install git+https://github.com/magneofico/tracer
+tracer init                    # writes an example collection to ./api-tests
+tracer run api-tests -e demo   # runs it against https://tracer-http.vercel.app
+```
+
+```
+tracer v0.1.0 · Tracer demo API · env demo · 4 requests
+
+auth
+  ✓ POST   Log in          200   312 ms  2/2
+      → saved {{token}}
+  ✓ GET    Who am I        200    95 ms  2/2
+users
+  ✓ GET    List admins     200    88 ms  3/3
+  ✓ POST   Create a user   201   101 ms  2/2
+      → saved {{userId}}
+
+4 requests · 4 passed · 9/9 checks · 0.61 s
+```
+
+### Collections are plain files
+
+A collection is a folder you keep in git next to your code. It has one YAML file
+per request, and each subfolder is a folder of requests. Changes show up as
+readable diffs in review.
+
+```
+api-tests/
+  tracer.yaml            # name: My API · version: 1 · folders: [auth, users]
+  environments/
+    local.yaml           # baseUrl: http://localhost:8000
+    staging.yaml
+  auth/log-in.yaml
+  users/create-user.yaml
+```
+
+```yaml
+# auth/log-in.yaml
+name: Log in
+method: POST
+url: '{{baseUrl}}/api/login/'
+body:
+  json:
+    username: '{{username}}'
+    password: '{{password}}'
+tests:
+  - status == 200
+  - time < 1500
+  - $.access_token exists
+  - header content-type contains json
+capture:
+  token: $.access_token      # later requests use {{token}}
+```
+
+| Key | What it holds |
+| --- | --- |
+| `method`, `url` | Any method. `{{variables}}` work anywhere. |
+| `params`, `headers` | Mappings. Use `params_disabled` / `headers_disabled` for entries that are switched off. |
+| `body` | One of `json:` (YAML or a string), `form:`, `text:`, or `graphql: {query, variables}`. |
+| `auth` | One of `bearer: '{{token}}'`, `basic: {username, password}`, or `apikey: {key, value, in: header\|query}`. |
+| `tests` | Checks such as `status == 200`, `time < 800`, `size > 0`, `body contains ok`, `header X contains y`, `$.items[0].id exists`, `$.role == "admin"`, or `$.email matches @`. |
+| `capture` | Saves values for later requests: `var: $.json.path`, `var: header name`, or `var: status`. |
+| `seq` | Order within a folder (otherwise files run by name). |
+
+Mistakes are reported with the file name and what to fix, for example
+`auth/log-in.yaml: unknown key 'test' (did you mean 'tests'?)`.
+
+**Variables** are resolved in this order:
+1. values captured earlier in the run
+2. `--var key=value`
+3. the environment file
+4. the process environment
+
+Secrets stay out of git: leave them empty in the environment file (`password: ''`),
+and Tracer reads `PASSWORD` or `password` from the environment instead. You can
+also use `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}` and `{{$randomInt}}`.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `tracer run PATH [-e ENV]` | Runs a collection folder or a single request file. Flags: `--folder auth`, `--grep login`, `--bail`, `--var k=v`, `--env-file .env`, `--timeout 30`, `--delay 200`, `--junit out.xml`, `--json out.json`, `-v`. |
+| `tracer send [METHOD] URL` | A curl you can read: prints the timing waterfall, TLS details and status to stderr, and the body to stdout. Flags: `-H 'K: v'`, `-d @body.json`, `--json '{...}'`, `-i`, `-q`, `--no-follow`, and `-e ENV --collection PATH` to use variables. |
+| `tracer init [DIR]` | Writes a working example collection and a GitHub Actions snippet. |
+| `tracer ls PATH` | Lists the requests and environments. |
+
+Exit codes: `0` everything passed, `1` a request or check failed, `2` a usage
+or collection error.
+
+### GitHub Actions
+
+```yaml
+- uses: actions/setup-python@v5
+  with: { python-version: "3.12" }
+- run: pip install git+https://github.com/magneofico/tracer
+- run: tracer run api-tests -e staging --junit reports/api.xml
+  env:
+    PASSWORD: ${{ secrets.API_PASSWORD }}
+```
+
+On GitHub Actions a failed check shows up as an annotation on the request file
+that failed. A results table is added to the job summary. This repository's own
+CI runs [`examples/api-tests`](examples/api-tests) against a dev server on every
+push.
+
+### Moving between the browser and the CLI
+
+- **Export as Tracer folder** in the import dialog (or from ⌘K) downloads your
+  saved requests and environments as a zip in this format. Secret-looking values
+  are blanked.
+- **Import** accepts the folder (Open folder) or its zip, so changes made in git
+  come back to the browser.
+- The collection runner shows the matching `tracer run` command, ready to copy
+  into CI.
+
 ## How it is built
 
 | Part | What it does |

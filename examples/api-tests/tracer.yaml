@@ -1,0 +1,4 @@
+# A Tracer collection: one request per .yaml file, folders are folders.
+# Run it:   tracer run examples/api-tests -e demo        (or -e local against your own server)
+name: Tracer demo API
+version: 1

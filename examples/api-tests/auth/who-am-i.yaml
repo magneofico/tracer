@@ -1,0 +1,9 @@
+name: Bearer-protected route
+seq: 2
+method: GET
+url: "{{baseUrl}}/demo/secure/"
+auth:
+  bearer: "{{token}}"
+tests:
+  - status == 200
+  - $.scopes contains users:read
