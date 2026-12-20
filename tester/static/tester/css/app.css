@@ -699,8 +699,8 @@ kbd {
 @keyframes m-twinkle { 50% { opacity: .25; } }
 /* a soft shadow behind the cloud (inside the tile) and a small glow around the icon */
 .mascot .m-cshadow { fill: var(--csh); transition: fill .6s; }
-.mascot { filter: drop-shadow(0 0 3px var(--glow)); transition: filter .6s; }
-.mascot-lg { filter: drop-shadow(0 0 12px var(--glow)) drop-shadow(0 10px 18px var(--glow)); }
+.mascot { --glow-soft: color-mix(in srgb, var(--glow) 60%, transparent); filter: drop-shadow(0 0 2px var(--glow-soft)); transition: filter .6s; }
+.mascot-lg { filter: drop-shadow(0 0 7px var(--glow-soft)) drop-shadow(0 6px 12px var(--glow-soft)); }
 .mascot:focus-visible { outline: 1.5px solid var(--fg); outline-offset: 3px; }
 
 .stage { display: grid; place-items: center; }
