@@ -653,7 +653,6 @@ $('#theme').addEventListener('click', () => {
   document.documentElement.dataset.theme = next
   try { localStorage.setItem('tracer:theme', next) } catch (e) { /* private mode */ }
 })
-$('#rail-logo').append(mascot({ size: 30, label: 'Tracer', onClick: (e) => e.preventDefault() }).el)
 $('#brand').prepend(mascot({ size: 22, label: 'Tracer', onClick: (e) => e.preventDefault() }).el)
 
 /* ---------------------------------------------------------------- go */
